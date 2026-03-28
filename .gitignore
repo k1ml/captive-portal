@@ -1,2 +1,3 @@
 .pdm-python
+db.sqlite3
 __pycache__/
