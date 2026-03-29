@@ -5,7 +5,7 @@ description = "Marmalade Lane wi-fi captive portal"
 authors = [
     {name = "Chris Wilson", email = "chris+mlportal@qwirx.com"},
 ]
-dependencies = ["Django>=6.0.3", "ruff>=0.15.8"]
+dependencies = ["Django>=6.0.3", "ruff>=0.15.8", "attrs>=26.1.0", "social-auth-app-django>=5.7.0"]
 requires-python = ">=3.12"
 readme = "README.md"
 license = {text = "MIT"}

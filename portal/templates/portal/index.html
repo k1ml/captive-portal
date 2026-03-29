@@ -1,0 +1,7 @@
+{% extends "portal/base.html" %}
+
+{% block title %}Marmalade Lane Captive Portal{% endblock %}
+
+{% block content %}
+<p><a href="{% url 'social:begin' 'google-oauth2' %}">Login with Google</a></p>
+{% endblock %}
