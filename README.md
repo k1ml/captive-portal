@@ -39,10 +39,16 @@ You can also checkout the Django built-in admin system:
 You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB server that contains your FreeRADIUS database
 (with FreeRADIUS's own schema already loaded), and a reverse proxy to provide HTTPS.
 
+0. Create a user in the freeradius SQL database for the portal to use. For a MySQL database you can use:
+
+    mysql -h radius-mysql -U root -p radius
+    create user portal identified by '<password>';
+    grant select,insert,update,delete on radcheck to portal;
+
 1. Create your settings file, and make it private because it will contain secrets:
 
-       cp .env.example .env
-       chmod 600 .env
+    cp .env.example .env
+    chmod 600 .env
 
 2. Edit `.env`. Each setting is explained there. You need to set at least:
    * `DJANGO_SECRET_KEY`: generate one with `openssl rand -hex 32`.
@@ -54,23 +60,23 @@ You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB ser
 3. To offer certificates, put the CA's certificate and key in the `ca` directory and set `WIFI_CA_CERT_FILE=/ca/ca.pem` and
    `WIFI_CA_KEY_FILE=/ca/ca.key`. The container runs as user ID 1000, which must be able to read them. On Linux:
 
-       sudo chown -R 1000 ca && sudo chmod 700 ca
+    sudo chown -R 1000 ca && sudo chmod 700 ca
 
 4. Build and start it. It creates or upgrades its own database automatically:
 
-       docker compose up -d --build
-       docker compose logs -f
+    docker compose up -d --build
+    docker compose logs -f
 
 5. Configure your reverse proxy to forward HTTPS requests to http://127.0.0.1:8000, keeping the original `Host` header. For
    example, with [Caddy](https://caddyserver.com/):
 
-       wifi.example.org {
-           reverse_proxy 127.0.0.1:8000
-       }
+    wifi.example.org {
+        reverse_proxy 127.0.0.1:8000
+    }
 
 6. Open `https://<hostname>/portal/`. To use the admin system at `/admin/`, first create a user:
 
-       docker compose exec portal python manage.py createsuperuser
+    docker compose exec portal python manage.py createsuperuser
 
 After changing `.env`, run `docker compose up -d` again (`restart` doesn't reload it). To upgrade, `git pull` and repeat
 step 4.
