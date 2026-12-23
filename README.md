@@ -36,43 +36,53 @@ You can also checkout the Django built-in admin system. See the "Admin system" s
 You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB server that contains your FreeRADIUS database
 (with FreeRADIUS's own schema already loaded), and a reverse proxy to provide HTTPS.
 
-0. Create a user in the freeradius SQL database for the portal to use. If it's using a MySQL database, you can do something like this:
+1. Create a user in the freeradius SQL database for the portal to use. If it's using a MySQL database, you can do something like this:
 
+    ```bash
     mysql -h radius-mysql -U root -p radius
     create user portal identified by '<password>';
     grant select,insert,update,delete on radcheck to portal;
     grant select,insert,update,delete on radreply to portal;
+    ```
 
-1. Create your settings file, and make it private because it will contain secrets:
+2. Create your settings file, and make it private because it will contain secrets:
 
+    ```bash
     cp .env.example .env
     chmod 600 .env
+    ```
 
-2. Edit `.env`. Each setting is explained there. You need to set at least:
+3. Edit `.env`. Each setting is explained there. You need to set at least:
    * `DJANGO_SECRET_KEY`: generate one with `openssl rand -hex 32`.
    * `DJANGO_ALLOWED_HOSTS`: the public hostname of the portal.
    * `RADIUS_DB_*`: how to connect to the database server. It must accept connections from the container, so a server on
      the Docker host must listen on more than just localhost. Use `host.docker.internal` as its hostname.
    * `GOOGLE_OAUTH2_*`: the OpenID Connect client ID and secret, and who is allowed to log in.
 
-3. To offer certificates, put the CA's certificate and key in the `ca` directory and set `WIFI_CA_CERT_FILE=/ca/ca.pem` and
+4. To offer certificates, put the CA's certificate and key in the `ca` directory and set `WIFI_CA_CERT_FILE=/ca/ca.pem` and
    `WIFI_CA_KEY_FILE=/ca/ca.key`. The container runs as user ID 1000, which must be able to read them. On Linux:
 
+    ```bash
     sudo chown -R 1000 ca && sudo chmod 700 ca
+    ```
 
-4. Build and start it. It creates or upgrades its own database automatically:
+5. Build and start it. It creates or upgrades its own database automatically:
 
+    ```bash
     docker compose up -d --build
     docker compose logs -f
+    ```
 
-5. Configure your reverse proxy to forward HTTPS requests to http://127.0.0.1:8000, keeping the original `Host` header. For
+6. Configure your reverse proxy to forward HTTPS requests to http://127.0.0.1:8000, keeping the original `Host` header. For
    example, with [Caddy](https://caddyserver.com/):
 
+    ```bash
     wifi.example.org {
         reverse_proxy 127.0.0.1:8000
     }
+    ```
 
-6. Open `https://<hostname>/portal/`.
+7. Open `https://<hostname>/portal/`.
 
 After changing `.env`, run `docker compose up -d` again (`restart` doesn't reload it). To upgrade, `git pull` and repeat
 step 4.
@@ -80,8 +90,10 @@ step 4.
 The portal's own data (accounts, accepted terms and certificate serial numbers) is in SQLite in the `portal-data` volume.
 To back it up to the current directory:
 
-    docker compose exec portal python -c "import sqlite3; sqlite3.connect('/data/db.sqlite3').backup(sqlite3.connect('/data/backup.sqlite3'))"
-    docker compose cp portal:/data/backup.sqlite3 .
+```bash
+docker compose exec portal python -c "import sqlite3; sqlite3.connect('/data/db.sqlite3').backup(sqlite3.connect('/data/backup.sqlite3'))"
+docker compose cp portal:/data/backup.sqlite3 .
+```
 
 `docker compose down` keeps this volume, but `docker compose down -v` deletes it.
 
