@@ -1,3 +1,227 @@
-from django.test import TestCase
+"""Tests for the Portal app."""
 
-# Create your tests here.
+import re
+from datetime import UTC, datetime, timedelta
+from unittest.mock import patch
+
+import pytest
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+from django.conf import settings
+from django.contrib.auth.models import User
+from django.utils import timezone
+from social_core.backends.google import GoogleOAuth2
+from social_core.exceptions import AuthException, AuthForbidden
+from social_django.utils import load_strategy
+
+from portal import radius
+from portal.models import IssuedCertificate, PortalUser, RadCheck
+
+pytestmark = pytest.mark.django_db(databases=["default", "radius"])
+
+EMAIL = "alice@example.com"
+
+
+@pytest.fixture
+def user():
+    """Create a user who has accepted the terms."""
+    user = User.objects.create_user("alice", "Alice@example.com")
+    PortalUser.objects.create(
+        user=user,
+        datetime_accepted=timezone.now(),
+        version_accepted=settings.TERMS_CURRENT_VERSION,
+    )
+    return user
+
+
+@pytest.fixture
+def user_client(client, user):
+    """Log in as the user, as if they had used Google."""
+    client.force_login(user, backend="social_core.backends.google.GoogleOAuth2")
+    return client
+
+
+@pytest.fixture(params=["rsa", "ec"])
+def ca(request, tmp_path, settings):
+    """Configure a CA, and return its certificate."""
+    is_rsa = request.param == "rsa"
+    key = rsa.generate_private_key(65537, 2048) if is_rsa else ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")])
+    now = datetime.now(UTC)
+    cert = (
+        x509
+        .CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now - timedelta(days=1))
+        .not_valid_after(now + timedelta(days=30))
+        .add_extension(x509.BasicConstraints(ca=True, path_length=None), critical=True)
+        .sign(key, hashes.SHA256())
+    )
+    (tmp_path / "ca.pem").write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    (tmp_path / "ca.key").write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.BestAvailableEncryption(b"secret"),
+        ),
+    )
+    settings.WIFI_CA_CERT_FILE = str(tmp_path / "ca.pem")
+    settings.WIFI_CA_KEY_FILE = str(tmp_path / "ca.key")
+    settings.WIFI_CA_KEY_PASSWORD = "secret"
+    return cert
+
+
+def google_login(**overrides):
+    """Run the whole social login pipeline with a fake response from Google."""
+    data = {"sub": "123", "email": EMAIL, "email_verified": True, "name": "Alice", **overrides}
+    backend = GoogleOAuth2(load_strategy())
+    with patch.object(GoogleOAuth2, "user_data", return_value=data):
+        return backend.do_auth("token")
+
+
+def test_nt_hash():
+    """Check against a well-known value."""
+    assert radius.nt_hash("password") == "8846F7EAEE8FB117AD06BDD830B7586C"
+
+
+@pytest.mark.parametrize("path", ["", "terms/", "password/", "certificate/"])
+def test_login_required(client, path):
+    """Anonymous users are sent to the login page."""
+    for response in (client.get(f"/portal/{path}"), client.post(f"/portal/{path}")):
+        assert response.status_code == 302
+        assert response.url.startswith("/portal/login/")
+    assert not RadCheck.objects.exists()
+
+
+def test_terms_required(client):
+    """Users can't get credentials until they accept the terms."""
+    client.force_login(User.objects.create_user("bob", "bob@example.com"), backend="portal.backends.RadiusBackend")
+    assert client.post("/portal/password/").url == "/portal/terms/"
+    assert client.get("/portal/certificate/").url == "/portal/terms/"
+    assert not RadCheck.objects.exists()
+    assert client.get("/portal/terms/").status_code == 200
+    assert client.post("/portal/terms/").url == "/portal/"
+    assert client.get("/portal/").status_code == 200
+
+
+def test_user_without_email(client):
+    """A superuser without an email address must not create a blank RADIUS user."""
+    client.force_login(User.objects.create_user("root"), backend="django.contrib.auth.backends.ModelBackend")
+    assert client.post("/portal/password/").status_code == 403
+
+
+def test_generate_password_and_login(user_client, client):
+    """A new password is stored as a hash, replaces old ones, and can be used to log in."""
+    RadCheck.objects.create(username="Alice@example.com", attribute="Cleartext-Password", op=":=", value="old")
+    RadCheck.objects.create(username=EMAIL, attribute="Simultaneous-Use", op=":=", value="2")
+    RadCheck.objects.create(username="bob@example.com", attribute="NT-Password", op=":=", value="other")
+
+    # The user can't choose their own:
+    response = user_client.post("/portal/password/", {"password": "chosen"})
+    password = response.context["password"]
+    assert re.fullmatch(f"[{radius.PASSWORD_ALPHABET}]{{20}}", password)
+    assert password in response.text
+    assert "no-store" in response.headers["Cache-Control"]
+    assert set(RadCheck.objects.values_list("username", "attribute", "op", "value")) == {
+        (EMAIL, "NT-Password", ":=", radius.nt_hash(password)),
+        (EMAIL, "Simultaneous-Use", ":=", "2"),
+        ("bob@example.com", "NT-Password", ":=", "other"),
+    }
+
+    # Still logged in, but the password is not shown again:
+    response = user_client.get("/portal/")
+    assert response.status_code == 200
+    assert password not in response.text
+
+    client.logout()
+    login = {"username": EMAIL, "password": "wrong"}
+    assert client.post("/portal/login/", login).status_code == 200
+    assert client.post("/portal/login/", {**login, "password": password}).url == "/portal/"
+    assert client.get("/portal/").status_code == 200
+
+
+def test_new_password_invalidates_old(user_client, user):
+    """Changing the password stops the old one working, and logs out other sessions."""
+    old = user_client.post("/portal/password/").context["password"]
+    other = type(user_client)()
+    assert other.login(username=EMAIL, password=old)
+    assert other.get("/portal/").status_code == 200
+
+    user_client.post("/portal/password/")
+    assert other.get("/portal/").status_code == 302
+    assert not other.login(username=EMAIL, password=old)
+
+
+def test_inactive_user_cannot_login(client, user):
+    """Deactivated users can't log in with their Wi-Fi password."""
+    radius.set_password(EMAIL, "pw")
+    assert client.login(username="ALICE@example.com", password="pw")
+    user.is_active = False
+    user.save()
+    assert not client.login(username=EMAIL, password="pw")
+
+
+def test_certificate(user_client, ca):
+    """The downloaded certificate opens with the displayed passphrase, and is trusted for client authentication."""
+    page = user_client.get("/portal/certificate/")
+    passphrase = page.context["passphrase"]
+    assert passphrase in page.text
+    assert user_client.get("/portal/certificate/").context["passphrase"] == passphrase
+
+    response = user_client.post("/portal/certificate/")
+    assert response.headers["Content-Type"] == "application/x-pkcs12"
+    key, cert, extra = pkcs12.load_key_and_certificates(response.content, passphrase.encode())
+
+    assert key.public_key() == cert.public_key()
+    assert extra == [ca]
+    assert cert.subject.rfc4514_string() == f"CN={EMAIL}"
+    assert cert.not_valid_after_utc == ca.not_valid_after_utc  # capped, as it would otherwise outlive the CA
+    cert.verify_directly_issued_by(ca)
+    assert list(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) == [
+        ExtendedKeyUsageOID.CLIENT_AUTH,
+    ]
+    assert IssuedCertificate.objects.get().serial_number == f"{cert.serial_number:x}"
+
+
+def test_certificates_disabled(user_client, settings):
+    """Certificates are not offered if there's no CA."""
+    settings.WIFI_CA_CERT_FILE = settings.WIFI_CA_KEY_FILE = None
+    assert "/portal/certificate/" not in user_client.get("/portal/").text
+    assert user_client.get("/portal/certificate/").status_code == 404
+
+
+def test_google_registration():
+    """Logging in with Google creates a user, and returns the same one next time."""
+    user = google_login()
+    assert user.email == EMAIL
+    assert not user.has_usable_password()
+    assert google_login() == user
+
+
+def test_google_links_existing_user():
+    """Logging in with Google finds an existing user with the same email address."""
+    existing = User.objects.create_superuser("root", EMAIL, "pw")
+    assert google_login() == existing
+
+
+@pytest.mark.parametrize("overrides", [{"email_verified": False}, {"email": "a" * 60 + "@example.com"}])
+def test_google_unusable_email(overrides):
+    """Unverified and overlong addresses are refused."""
+    User.objects.create_superuser("root", EMAIL, "pw")
+    with pytest.raises(AuthException):
+        google_login(**overrides)
+
+
+def test_google_domain_whitelist(settings):
+    """Registration can be limited to certain domains."""
+    settings.SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS = ["example.org"]
+    with pytest.raises(AuthForbidden):
+        google_login()
+    settings.SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS = ["example.com"]
+    assert google_login()

@@ -3,4 +3,5 @@
         120
     ],
     "editor.formatOnSave": true,
+    "python.terminal.useEnvFile": true,
 }

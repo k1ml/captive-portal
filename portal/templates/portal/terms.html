@@ -1,0 +1,37 @@
+{% extends "portal/base.html" %}
+
+{% block head_subtitle %}Terms{% endblock %}
+
+{% block body_title %}Terms and Conditions{% endblock %}
+
+{% block content %}
+<p>Welcome {{ request.user.get_full_name }}!</p>
+
+<p>You are logged in, but you need to accept the Terms and Conditions below to
+    access the {{ WIFI_NETWORK_NAME }}.</p>
+
+<p>
+    Please use this resource responsibly and observe our rules:
+</p>
+
+<ol>
+    <li>No spoofing, impersonation or forgery.</li>
+    <li>No illegal actions, including attempted unauthorised access to computer systems.</li>
+    <li>No threats or harassment.</li>
+    <li>No copyright infringement.</li>
+    <li>No denial of service attacks or excessive usage of bandwidth.</li>
+    <li>No sending unsolicited commercial email (spam), anonymous bulk email, or Usenet spam.</li>
+    <li>You must not use an item of software or hardware after the Tech WG has asked that you stop doing so because it
+        is disrupting the function of the network.</li>
+    <li>You must not use the personal login of anyone else to access this network, nor share your personal login
+        (if you have one) with anyone else.</li>
+</ol>
+
+<p>You may wish to use a VPN to protect yourself on the shared wi-fi network. It will also reduce the risk that any
+    accidental breach of this policy being traced back to us, causing legal problems for all of us.</p>
+
+<form method="post">
+    {% csrf_token %}
+    <input type="submit" class="btn btn-primary" value="Accept Terms and Conditions">
+</form>
+{% endblock %}

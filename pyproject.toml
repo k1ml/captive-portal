@@ -1,25 +1,35 @@
 [project]
 name = "marmalade-portal"
 version = "20260328-1"
-description = "Marmalade Lane wi-fi captive portal"
+description = "Marmalade Lane self-service Wi-Fi (802.1X) credentials"
 authors = [
     {name = "Chris Wilson", email = "chris+mlportal@qwirx.com"},
 ]
-dependencies = ["Django>=6.0.3", "ruff>=0.15.8", "attrs>=26.1.0", "social-auth-app-django>=5.7.0"]
+dependencies = ["Django>=6.0.3", "ruff>=0.15.8", "attrs>=26.1.0", "social-auth-app-django>=5.7.0", "more-itertools>=10.8.0", "pycryptodome>=3.20", "cryptography>=46", "whitenoise>=6.12.0"]
 requires-python = ">=3.12"
 readme = "README.md"
 license = {text = "MIT"}
 
 [project.optional-dependencies]
 dev = [
-  "pytest",
+    "pytest",
+    "pytest-django>=4.14.0",
+]
+production = [
+    "gunicorn>=27.0.1",
+    "psycopg[binary]>=3.3.10",
+    "mysqlclient>=2.3.2",
 ]
 
 [tool.pdm]
 distribution = false
 
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "capital.settings"
+python_files = ["tests.py"]
+
 [tool.ruff]
-# Allow lines to be as long as 120.
+# Allow lines to be up to 120 characters long:
 line-length = 120
 # Also enable preview rules:
 preview = true

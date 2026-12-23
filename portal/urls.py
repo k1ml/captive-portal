@@ -1,5 +1,6 @@
 """URL routes for the Portal app."""
 
+from django.contrib.auth.views import LogoutView
 from django.urls import path
 
 from . import views
@@ -7,6 +8,10 @@ from . import views
 app_name = "portal"
 
 urlpatterns = [
-    path("", views.index, name="index"),
-    path("logged_in/", views.logged_in, name="logged_in"),
+    path("", views.home, name="home"),
+    path("login/", views.Login.as_view(), name="login"),
+    path("logout/", LogoutView.as_view(), name="logout"),
+    path("terms/", views.terms, name="terms"),
+    path("password/", views.password, name="password"),
+    path("certificate/", views.certificate, name="certificate"),
 ]

@@ -1,0 +1,27 @@
+{% extends "portal/base.html" %}
+
+{% block head_subtitle %}Home{% endblock %}
+
+{% block body_title %}Your Wi-Fi credentials{% endblock %}
+
+{% block content %}
+<p>Use these credentials to connect to {{ WIFI_NETWORK_NAME }}. Your username is <strong>{{ username }}</strong>.</p>
+
+<h2 class="h4">Password</h2>
+{% if has_password %}
+<p>You have a password. We can't show it to you again, but you can replace it with a new one. The old one will stop
+    working immediately, so you will need to update all of your devices that use it.</p>
+{% else %}
+<p>You don't have a password yet.</p>
+{% endif %}
+<form method="post" action="{% url 'portal:password' %}">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">Generate a new password</button>
+</form>
+
+{% if certificates_enabled %}
+<h2 class="h4 mt-4">Certificate</h2>
+<p>Instead of a password, you can install a certificate on your device.</p>
+<p><a class="btn btn-primary" href="{% url 'portal:certificate' %}">Get a certificate</a></p>
+{% endif %}
+{% endblock %}

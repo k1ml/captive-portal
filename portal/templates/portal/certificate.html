@@ -1,0 +1,21 @@
+{% extends "portal/base.html" %}
+
+{% block head_subtitle %}Certificate{% endblock %}
+
+{% block body_title %}Get a certificate{% endblock %}
+
+{% block content %}
+<p>This will download a certificate and private key for <strong>{{ username }}</strong>, valid for up to {{ valid_days }}
+    days. Your device will ask for this password when you install it:</p>
+
+<p><code class="fs-4">{{ passphrase }}</code></p>
+
+<p>This isn't your Wi-Fi password. Copy it before you leave this page. If your device asks for an EAP method, choose TLS,
+    and enter your email address as the identity.</p>
+
+<form method="post">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-primary">Generate and download certificate</button>
+    <a class="btn btn-secondary" href="{% url 'portal:home' %}">Back</a>
+</form>
+{% endblock %}

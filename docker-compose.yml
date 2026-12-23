@@ -1,0 +1,26 @@
+services:
+  portal:
+    build: .
+    image: captive-portal
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # Only on localhost by default, because it needs a reverse proxy in front to provide HTTPS:
+      - "${PORTAL_LISTEN:-127.0.0.1:8000}:8000"
+    volumes:
+      # User accounts, sessions, accepted terms and issued certificate serial numbers. Wi-Fi passwords are not in here,
+      # they're in the FreeRADIUS database:
+      - portal-data:/data
+      # The CA for signing user certificates (optional):
+      - "${WIFI_CA_DIR:-./ca}:/ca:ro"
+    extra_hosts:
+      # Lets RADIUS_DB_HOST=host.docker.internal reach a database server on the Docker host, on Linux as well:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8000), 3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+
+volumes:
+  portal-data:

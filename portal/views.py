@@ -1,16 +1,111 @@
 """Portal app views."""
 
-from django.http import HttpResponse
-from django.shortcuts import render
+from functools import wraps
+
+from django.conf import settings
+from django.contrib.auth import update_session_auth_hash
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.views import LoginView
+from django.core.exceptions import PermissionDenied
+from django.http import Http404, HttpResponse
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+
+from portal import certificates, radius
+from portal.forms import LoginForm
+from portal.models import PortalUser
 
 
-def index(request):
-    """App homepage, NOT the captive portal."""
-    context = {}
-    return render(request, "portal/index.html", context)
+class Login(LoginView):
+    """Asks the user to enter login details or choose a social login method."""
+
+    template_name = "portal/login.html"
+    authentication_form = LoginForm
+    redirect_authenticated_user = True
 
 
-def logged_in(request):
-    """Google OAuth2 login successful."""
-    context = {}
-    return render(request, "portal/logged_in.html", context)
+def terms_required(view):
+    """Require the user to be logged in, and to have accepted the current terms, before using a view."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.email:
+            raise PermissionDenied("Your account has no email address, which is needed for Wi-Fi access.")
+        accepted = PortalUser.objects.filter(user=request.user, version_accepted=settings.TERMS_CURRENT_VERSION)
+        if not accepted.exists():
+            return redirect("portal:terms")
+        return view(request, *args, **kwargs)
+
+    return login_required(wrapper)
+
+
+@login_required
+def terms(request):
+    """Ask the user to accept the terms and conditions."""
+    if request.method == "POST":
+        PortalUser.objects.update_or_create(
+            user=request.user,
+            defaults={"datetime_accepted": timezone.now(), "version_accepted": settings.TERMS_CURRENT_VERSION},
+        )
+        return redirect("portal:home")
+    return render(request, "portal/terms.html")
+
+
+@terms_required
+def home(request):
+    """The user's home page, where they can manage their credentials."""
+    username = radius.radius_username(request.user)
+    context = {
+        "username": username,
+        "has_password": radius.has_password(username),
+        "certificates_enabled": certificates.is_configured(),
+    }
+    return render(request, "portal/home.html", context)
+
+
+@never_cache
+@terms_required
+def password(request):
+    """Generate a new password, and show it to the user this once."""
+    if request.method != "POST":  # e.g. redirected back here after logging in again
+        return redirect("portal:home")
+
+    username = radius.radius_username(request.user)
+    new_password = radius.generate_password()
+    radius.set_password(username, new_password)
+
+    # Portal users have no Django password. Setting a new unusable one changes the session hash, which logs out any
+    # other sessions that might have been opened with the old Wi-Fi password.
+    if not request.user.has_usable_password():
+        request.user.set_unusable_password()
+        request.user.save(update_fields=["password"])
+        update_session_auth_hash(request, request.user)
+
+    return render(request, "portal/password.html", {"username": username, "password": new_password})
+
+
+@never_cache
+@terms_required
+def certificate(request):
+    """Show the passphrase for a certificate (GET), then generate and download the certificate (POST)."""
+    if not certificates.is_configured():
+        raise Http404("Certificates are not configured")
+
+    # The passphrase has to be shown on a page, because the response to the POST is the file itself. Keep it for the
+    # whole session so that it's still right if the user has several tabs open or downloads more than once.
+    if "certificate_passphrase" not in request.session:
+        request.session["certificate_passphrase"] = radius.generate_password()
+    passphrase = request.session["certificate_passphrase"]
+    username = radius.radius_username(request.user)
+
+    if request.method == "POST":
+        bundle = certificates.issue_certificate(request.user, username, passphrase)
+        return HttpResponse(
+            bundle,
+            content_type="application/x-pkcs12",
+            headers={"Content-Disposition": 'attachment; filename="wifi-certificate.p12"'},
+        )
+
+    context = {"username": username, "passphrase": passphrase, "valid_days": settings.WIFI_CERT_VALID_DAYS}
+    return render(request, "portal/certificate.html", context)

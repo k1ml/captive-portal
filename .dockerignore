@@ -1,0 +1,11 @@
+# Only allow what the image needs, so that secrets and databases can't get in by accident:
+*
+!pyproject.toml
+!pdm.lock
+!README.md
+!manage.py
+!capital
+!portal
+!static
+**/__pycache__
+**/.DS_Store

@@ -1,16 +1,19 @@
-# Marmalade Lane Captive Portal
+# Wi-Fi Setup Portal
 
-This Django webapp provides the captive portal for Wi-Fi authentication and signup.
+This is a simple Django app for self-service 802.1x authentication. It lets
+users manage their own credentials (passwords and certificates) for 802.1X (WPA Enterprise) Wi-Fi authentication. They can:
 
-It lives at: https://github.com/marmaladelane/captive-portal.
+* Log in with Google (OpenID), which also registers new users, or with their email address and Wi-Fi password.
+* Generate a new Wi-Fi password. It replaces the old one, works immediately, and is only shown once. Users can't choose their own, because we don't want to risk that they reuse an important password in our system, or use an insecure password (the NT hashes that RADIUS devices need for authentication are only safe for long random passwords).
+* Generate and download an X.509 client certificate (a PKCS#12 file), if a CA is configured.
 
-Django settings are in `capital/settings.py`.
+Passwords are only stored in a FreeRADIUS SQL database, as hashed `NT-Password` rows in the `radcheck` table. The username is the user's email address in lower case.
 
-The main "Django app" is called `portal` and lives in the `capital/portal` subdirectory.
+The source code for this application can be found at: https://github.com/k1ml/captive-portal.git.
+
+Django settings are in `capital/settings.py`. The main "Django app" is called `portal`.
 
 ## Getting started
-
-This app is under development, there are no deployment instructions yet.
 
 To get started with development:
 
@@ -18,11 +21,96 @@ To get started with development:
 * git clone https://github.com/marmaladelane/captive-portal
 * cd captive-portal
 * pdm install -G dev
+* export DJANGO_SECRET_KEY=dev DJANGO_DEBUG=true
 * pdm run pytest
+* pdm run manage.py migrate
+* Create a FreeRADIUS database: `sqlite3 radius.sqlite3 < /etc/raddb/mods-config/sql/main/sqlite/schema.sql`
+  (the location of `raddb` depends on your OS).
 * pdm run manage.py runserver
-* Open http://127.0.0.1:8000/ in your browser.
+* Open http://127.0.0.1:8000/portal/ in your browser.
 
 You can also checkout the Django built-in admin system:
 
 * Create a user if necessary: `pdm run manage.py createsuperuser`
 * Open http://127.0.0.1:8000/admin/ in your browser.
+
+## Deploying with Docker
+
+You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB server that contains your FreeRADIUS database
+(with FreeRADIUS's own schema already loaded), and a reverse proxy to provide HTTPS.
+
+1. Create your settings file, and make it private because it will contain secrets:
+
+       cp .env.example .env
+       chmod 600 .env
+
+2. Edit `.env`. Each setting is explained there. You need to set at least:
+   * `DJANGO_SECRET_KEY`: generate one with `openssl rand -hex 32`.
+   * `DJANGO_ALLOWED_HOSTS`: the public hostname of the portal.
+   * `RADIUS_DB_*`: how to connect to the database server. It must accept connections from the container, so a server on
+     the Docker host must listen on more than just localhost. Use `host.docker.internal` as its hostname.
+   * `GOOGLE_OAUTH2_*`: the OpenID Connect client ID and secret, and who is allowed to log in.
+
+3. To offer certificates, put the CA's certificate and key in the `ca` directory and set `WIFI_CA_CERT_FILE=/ca/ca.pem` and
+   `WIFI_CA_KEY_FILE=/ca/ca.key`. The container runs as user ID 1000, which must be able to read them. On Linux:
+
+       sudo chown -R 1000 ca && sudo chmod 700 ca
+
+4. Build and start it. It creates or upgrades its own database automatically:
+
+       docker compose up -d --build
+       docker compose logs -f
+
+5. Configure your reverse proxy to forward HTTPS requests to http://127.0.0.1:8000, keeping the original `Host` header. For
+   example, with [Caddy](https://caddyserver.com/):
+
+       wifi.example.org {
+           reverse_proxy 127.0.0.1:8000
+       }
+
+6. Open `https://<hostname>/portal/`. To use the admin system at `/admin/`, first create a user:
+
+       docker compose exec portal python manage.py createsuperuser
+
+After changing `.env`, run `docker compose up -d` again (`restart` doesn't reload it). To upgrade, `git pull` and repeat
+step 4.
+
+The portal's own data (accounts, accepted terms and certificate serial numbers) is in SQLite in the `portal-data` volume.
+To back it up to the current directory:
+
+    docker compose exec portal python -c "import sqlite3; sqlite3.connect('/data/db.sqlite3').backup(sqlite3.connect('/data/backup.sqlite3'))"
+    docker compose cp portal:/data/backup.sqlite3 .
+
+`docker compose down` keeps this volume, but `docker compose down -v` deletes it.
+
+## Configuration
+
+The Docker container gets these environment variables from `.env`. If you're not using Docker, set them yourself:
+
+| Variable | Purpose |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | Required. |
+| `DJANGO_ALLOWED_HOSTS` | Comma-separated public hostnames of the portal. Required unless debugging. |
+| `DJANGO_DEBUG` | Set to `true` for development only. The default is `false`. |
+| `DJANGO_DB_PATH` | The portal's own SQLite database. The default is `db.sqlite3`, or `/data/db.sqlite3` in Docker. |
+| `GOOGLE_OAUTH2_KEY`, `GOOGLE_OAUTH2_SECRET` | Google OAuth client. Its redirect URI is `https://<host>/social/complete/google-oauth2/`. |
+| `GOOGLE_OAUTH2_ALLOWED_DOMAINS`, `GOOGLE_OAUTH2_ALLOWED_EMAILS` | Comma-separated lists of who may log in with Google. **If both are empty, anyone with a Google account can get Wi-Fi credentials.** |
+| `RADIUS_DB_ENGINE`, `RADIUS_DB_NAME`, `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_HOST`, `RADIUS_DB_PORT` | The FreeRADIUS database. The engine is a Django one, such as `django.db.backends.postgresql` or `django.db.backends.mysql`. Their drivers are in the Docker image, or run `pdm install -G production`. The default is SQLite, in `radius.sqlite3`. |
+| `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
+
+The database user `RADIUS_DB_USER` needs to be able to select, insert and delete rows in the `radcheck` table. The app never changes the schema.
+
+## FreeRADIUS
+
+* Enable the `sql` module (link `mods-available/sql` into `mods-enabled`) and set its `dialect`, `driver` and connection
+  details to use the same database. The default sites already use it if it's enabled. This is enough for PEAP/MSCHAPv2.
+* Make sure that your users' email domains are not defined as a `realm` in `proxy.conf`, otherwise FreeRADIUS will strip the
+  domain from the username or try to proxy the request, and logins will fail.
+* For certificates (EAP-TLS), in the `tls-config` section of `mods-available/eap`, set `ca_file` to the CA that signs user
+  certificates, and uncomment `check_cert_cn = %{User-Name}` so that users can't claim to be someone else.
+
+Changing a password does not revoke certificates. The serial number of each one is listed in the Django admin system, so
+that you can revoke it using your CA's tools and give FreeRADIUS the updated CRL.
+
+Similarly, deactivating or deleting a Django user stops them logging in here, but doesn't remove their Wi-Fi access. Delete
+their rows from `radcheck` and revoke their certificates as well.
