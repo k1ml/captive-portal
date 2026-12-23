@@ -19,9 +19,9 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-def env_list(name):
+def env_list(name, default=""):
     """Read a comma-separated list from an environment variable."""
-    return [item.strip() for item in os.environ.get(name, "").split(",") if item.strip()]
+    return [item.strip() for item in os.environ.get(name, default).split(",") if item.strip()]
 
 
 # Quick-start development settings - unsuitable for production
@@ -205,6 +205,10 @@ RADIUS_CA_CERT_FILE = os.environ.get("RADIUS_CA_CERT_FILE")
 # The name(s) in the RADIUS server's certificate. If empty, devices accept any certificate signed by the CA, so this is
 # essential if it's a public CA:
 RADIUS_SERVER_NAMES = env_list("RADIUS_SERVER_NAMES")
+
+# The user groups on MikroTik devices that administrators can choose from. The defaults below are the RouterOS built-in
+# groups:
+MIKROTIK_GROUPS = env_list("MIKROTIK_GROUPS", "read,write,full")
 
 # Increase this number to force all users to re-accept the terms and conditions. This is useful if you update them and
 # want to make sure everyone accepts the new version:

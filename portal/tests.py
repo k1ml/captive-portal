@@ -19,7 +19,7 @@ from social_core.exceptions import AuthException, AuthForbidden
 from social_django.utils import load_strategy
 
 from portal import qr, radius
-from portal.models import IssuedCertificate, PortalUser, RadCheck
+from portal.models import IssuedCertificate, PortalUser, RadCheck, RadReply
 
 pytestmark = pytest.mark.django_db(databases=["default", "radius"])
 
@@ -322,6 +322,7 @@ def save_in_admin(client, user, **changes):
         "date_joined_0": "2026-01-01",
         "date_joined_1": "00:00:00",
         "login_enabled": "on" if enabled else "",
+        "mikrotik_group": form["mikrotik_group"].value(),
         **changes,
     }
     response = client.post(url, {k: v for k, v in data.items() if v})
@@ -346,6 +347,39 @@ def test_admin_user_without_check(admin_client, user):
     RadCheck.objects.all().delete()
     assert save_in_admin(admin_client, user, login_enabled="")
     assert login_ops() == ["!="]
+
+
+def test_admin_mikrotik_group(admin_client, user, settings):
+    """The dropdown shows, changes and deletes the group, and leaves other users and attributes alone."""
+    settings.MIKROTIK_GROUPS = ["read", "full"]
+    radius.set_mikrotik_group("bob@example.com", "read")
+    rows = RadReply.objects.filter(username=EMAIL, attribute="Mikrotik-Group")
+
+    def choices():
+        form = admin_client.get(f"/admin/auth/user/{user.pk}/change/").context["adminform"].form
+        return [value for value, _ in form.fields["mikrotik_group"].choices], form["mikrotik_group"].value()
+
+    assert choices() == (["", "read", "full"], "")
+    save_in_admin(admin_client, user)
+    assert not rows.exists()
+    save_in_admin(admin_client, user, mikrotik_group="full")
+    assert list(rows.values_list("op", "value")) == [(":=", "full")]
+    # A value that isn't configured is still offered, and kept unless it's changed:
+    rows.update(value="custom")
+    assert choices() == (["", "read", "full", "custom"], "custom")
+    save_in_admin(admin_client, user)
+    assert rows.get().value == "custom"
+    save_in_admin(admin_client, user, mikrotik_group="")
+    assert not rows.exists()
+    assert login_ops() == ["!="]
+    assert radius.get_mikrotik_group("bob@example.com") == "read"
+
+
+def test_admin_mikrotik_group_invalid(admin_client, user):
+    """Groups that aren't configured are refused."""
+    with pytest.raises(AssertionError, match="not one of the available choices"):
+        save_in_admin(admin_client, user, mikrotik_group="invalid")
+    assert not radius.get_mikrotik_group(EMAIL)
 
 
 def test_admin_add_user(admin_client):

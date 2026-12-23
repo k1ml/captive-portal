@@ -43,3 +43,19 @@ class RadCheck(models.Model):
 
     def __str__(self):
         return f"{self.username} {self.attribute}"  # not the value, which is secret
+
+
+class RadReply(models.Model):
+    """A row in the FreeRADIUS radreply table: an attribute to send when a user logs in. Also unmanaged."""
+
+    username = models.CharField(max_length=64)
+    attribute = models.CharField(max_length=64)
+    op = models.CharField(max_length=2)
+    value = models.CharField(max_length=253)
+
+    class Meta:
+        managed = False
+        db_table = "radreply"
+
+    def __str__(self):
+        return f"{self.username} {self.attribute}"

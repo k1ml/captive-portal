@@ -41,6 +41,7 @@ You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB ser
     mysql -h radius-mysql -U root -p radius
     create user portal identified by '<password>';
     grant select,insert,update,delete on radcheck to portal;
+    grant select,insert,update,delete on radreply to portal;
 
 1. Create your settings file, and make it private because it will contain secrets:
 
@@ -97,13 +98,14 @@ The Docker container gets these environment variables from `.env`. If you're not
 | `GOOGLE_OAUTH2_KEY`, `GOOGLE_OAUTH2_SECRET` | Google OAuth client. Its redirect URI is `https://<host>/social/complete/google-oauth2/`. |
 | `GOOGLE_OAUTH2_ALLOWED_DOMAINS`, `GOOGLE_OAUTH2_ALLOWED_EMAILS` | Comma-separated lists of who may log in with Google. **If both are empty, anyone with a Google account can get Wi-Fi credentials.** |
 | `RADIUS_DB_ENGINE`, `RADIUS_DB_NAME`, `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_HOST`, `RADIUS_DB_PORT` | The FreeRADIUS database. The engine is a Django one, such as `django.db.backends.postgresql` or `django.db.backends.mysql`. Their drivers are in the Docker image, or run `pdm install -G production`. The default is SQLite, in `radius.sqlite3`. |
+| `MIKROTIK_GROUPS` | Comma-separated MikroTik user groups that administrators can choose from. The default is `read,write,full`, which are built in to RouterOS. |
 | `WIFI_NETWORK_NAME` | What to call the network in the user interface. |
 | `WIFI_SSID` | The exact SSID that the network broadcasts. If set, users get a QR code for joining it when they generate a password. Only some Android phones support these codes for 802.1X networks. |
 | `RADIUS_CA_CERT_FILE` | PEM file for the CA that signed the RADIUS server's own certificate. If this and `WIFI_SSID` are set, users can download a configuration profile for iPhone, iPad and Mac. It doesn't contain their password. |
 | `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential if the CA is a public one. |
 | `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
 
-The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck` table. The app never changes the schema.
+The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck` and `radreply` tables. The app never changes the schema.
 
 ## FreeRADIUS
 
@@ -118,13 +120,13 @@ The database user `RADIUS_DB_USER` needs to be able to select, insert, update an
 * For certificates (EAP-TLS), in the `tls-config` section of `mods-available/eap`, set `ca_file` to the CA that signs user
   certificates, and uncomment `check_cert_cn = %{User-Name}` so that users can't claim to be someone else.
 
-Registered users are not allowed to login to network devices (e.g. switches and routers), which use the same RADIUS server, by default. To allow them, go to the Django Admin system (when logged in as a Django administrator), click Users, find the user and tick "Login enabled". This changes the operator on the `Service-Type` attribute from `!=` to `:=`, so that it matches login attempts. This option is should have no effect on whether they can authenticate to access the network (using 802.1x).
+## Shared RADIUS database
 
-Changing a password does not revoke certificates. The serial number of each one is listed in the Django admin system, so
-that you can revoke it using your CA's tools and give FreeRADIUS the updated CRL.
+If the same RADIUS database is also used for logins to network devices (e.g. switches and routers), some care is needed over security. Otherwise, users who can login to the wi-fi network can also login to your devices.
 
-Similarly, deactivating or deleting a Django user stops them logging in here, but doesn't remove their Wi-Fi access. Delete
-their rows from `radcheck` and revoke their certificates as well.
+The app creates a `Service-Type != Login-User` check attribute in the RADIUS database for newly registered (social auth) users. This should prevent them from logging into network devices that send `Service-Type: Login-User` in their RADIUS requests. It hould not prevent them from authenticating to access the network (using 802.1x).
+
+To change this, use the Django Admin system (see below).
 
 ## Admin system
 
@@ -135,6 +137,8 @@ The Django Admin system can be used to add, remove and modify users. To use it f
 Then click on Admin in the navbar, or go to the `/admin/` URI.
 
 You will need to login using an account with "Staff status" or "Superuser", which can only be set/changed by another staff/super user.
+
+### Passwords
 
 Every staff/super user has two passwords: a Django password and a wi-fi/RADIUS password (stored in the RADIUS server's SQL database as a hashed NT-Password attribute).
 
@@ -153,4 +157,14 @@ Normal wi-fi users have no Django password and cannot login to the admin system 
 
 If you have already logged into the portal using your wi-fi password, you will need to login again to access the admin system, and vice versa. If you login using OIDC (Google), you won't have to login again, because it authenticates you to both systems.
 
-The "Change user" form can also be used to toggle the "Login enabled" checkbox, which allows them to login to network devices (e.g. switches and routers). It does not affect whether they can login to the portal or the admin system.
+Changing a password does not revoke certificates. The serial number of each one is listed in the Django admin system, so
+that you can revoke it using your CA's tools and give FreeRADIUS the updated CRL.
+
+Similarly, deactivating or deleting a Django user stops them logging in here, but doesn't remove their Wi-Fi access. Delete
+their rows from `radcheck` and `radreply`, and revoke their certificates as well.
+
+### Authorization
+
+The "Change user" form can also be used to toggle the "Login enabled" checkbox, which allows them to login to network devices (e.g. switches and routers). Ticking the box changes the operator on the `Service-Type` attribute from `!=` to `:=`, so that it matches login attempts. It does not affect whether they can login to the portal or the admin system.
+
+It can also be used to set (or delete) the user's `Mikrotik-Group` attribute in the `radreply` table, which controls how much access users will have when they log into a Mikrotik router using their RADIUS account. You can configure the dropdown options (to match your Mikrotik groups) with the `MIKROTIK_GROUPS` setting.

@@ -1,6 +1,7 @@
 """Admin configuration for the Portal app."""
 
 from django import forms
+from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserChangeForm
@@ -25,6 +26,12 @@ class PortalUserChangeForm(UserChangeForm):
         help_text="Allow this user to log in to network devices (RADIUS requests with Service-Type = Login-User). "
         "This doesn't affect logging in to this site, or network access (802.1x).",
     )
+    mikrotik_group = forms.ChoiceField(
+        required=False,
+        label="MikroTik group",
+        help_text="The user's group (permissions) when they log in to MikroTik devices. Leave it blank to remove the "
+        "Mikrotik-Group attribute.",
+    )
 
     def __init__(self, *args, **kwargs):
         """Show the current state from the FreeRADIUS database."""
@@ -32,10 +39,16 @@ class PortalUserChangeForm(UserChangeForm):
         # Set this here because UserChangeForm replaces it if the user has no password, as most of ours don't:
         if "password" in self.fields:  # it's not there for staff who can only view users
             self.fields["password"].help_text = PASSWORD_HELP_TEXT
+        group = ""
         if self.instance.email:
+            username = radius.radius_username(self.instance)
             # If there's no row (None) then nothing prevents them from logging in:
-            enabled = radius.is_login_enabled(radius.radius_username(self.instance))
-            self.initial["login_enabled"] = enabled is not False
+            self.initial["login_enabled"] = radius.is_login_enabled(username) is not False
+            group = self.initial["mikrotik_group"] = radius.get_mikrotik_group(username)
+        if "mikrotik_group" in self.fields:
+            # Include the current value even if it's not configured, so that saving the form doesn't change it:
+            groups = dict.fromkeys([*settings.MIKROTIK_GROUPS, *([group] if group else [])])
+            self.fields["mikrotik_group"].choices = [("", "---------"), *((name, name) for name in groups)]
 
 
 admin.site.unregister(User)
@@ -46,16 +59,19 @@ class PortalUserAccountAdmin(UserAdmin):
     """The standard user admin, plus settings that are stored in the FreeRADIUS database."""
 
     form = PortalUserChangeForm
-    fieldsets = (*UserAdmin.fieldsets, ("RADIUS", {"fields": ["login_enabled"]}))
+    fieldsets = (*UserAdmin.fieldsets, ("RADIUS", {"fields": ["login_enabled", "mikrotik_group"]}))
 
     def save_model(self, request, obj, form, change):
         """Save the user, and update the FreeRADIUS database if necessary."""
         super().save_model(request, obj, form, change)
-        if "login_enabled" in form.cleaned_data and obj.email:  # it's not on the form for adding a user
+        if "login_enabled" in form.cleaned_data and obj.email:  # these aren't on the form for adding a user
             username = radius.radius_username(obj)
             enabled = form.cleaned_data["login_enabled"]
             if radius.is_login_enabled(username) != enabled:  # including if there's no row yet
                 radius.set_login_enabled(username, enabled)
+            group = form.cleaned_data["mikrotik_group"]
+            if radius.get_mikrotik_group(username) != group:
+                radius.set_mikrotik_group(username, group)
 
 
 @admin.register(PortalUser)
