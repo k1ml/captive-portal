@@ -5,7 +5,7 @@ description = "Marmalade Lane self-service Wi-Fi (802.1X) credentials"
 authors = [
     {name = "Chris Wilson", email = "chris+mlportal@qwirx.com"},
 ]
-dependencies = ["Django>=6.0.3", "ruff>=0.15.8", "attrs>=26.1.0", "social-auth-app-django>=5.7.0", "more-itertools>=10.8.0", "pycryptodome>=3.20", "cryptography>=46", "whitenoise>=6.12.0"]
+dependencies = ["Django>=6.0.3", "ruff>=0.15.8", "attrs>=26.1.0", "social-auth-app-django>=5.7.0", "more-itertools>=10.8.0", "pycryptodome>=3.20", "cryptography>=46", "whitenoise>=6.12.0", "segno>=1.6.6"]
 requires-python = ">=3.12"
 readme = "README.md"
 license = {text = "MIT"}

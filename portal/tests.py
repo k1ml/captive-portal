@@ -1,5 +1,6 @@
 """Tests for the Portal app."""
 
+import plistlib
 import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
@@ -17,7 +18,7 @@ from social_core.backends.google import GoogleOAuth2
 from social_core.exceptions import AuthException, AuthForbidden
 from social_django.utils import load_strategy
 
-from portal import radius
+from portal import qr, radius
 from portal.models import IssuedCertificate, PortalUser, RadCheck
 
 pytestmark = pytest.mark.django_db(databases=["default", "radius"])
@@ -97,7 +98,7 @@ def test_root_redirects_to_portal(client):
     assert response.url == "/portal/"
 
 
-@pytest.mark.parametrize("path", ["", "terms/", "password/", "certificate/"])
+@pytest.mark.parametrize("path", ["", "terms/", "password/", "certificate/", "apple-profile/"])
 def test_login_required(client, path):
     """Anonymous users are sent to the login page."""
     for response in (client.get(f"/portal/{path}"), client.post(f"/portal/{path}")):
@@ -153,6 +154,24 @@ def test_generate_password_and_login(user_client, client):
     assert client.get("/portal/").status_code == 200
 
 
+def test_qr_payload():
+    """Special characters are escaped."""
+    assert qr.wifi_payload('a;b:c,d"e\\f', EMAIL, "pw") == (
+        'WIFI:T:WPA2-EAP;S:a\\;b\\:c\\,d\\"e\\\\f;E:PEAP;PH2:MSCHAPV2;I:alice@example.com;P:pw;;'
+    )
+
+
+@pytest.mark.parametrize("ssid", [None, "", "Test <SSID>"])
+def test_qr_code_shown_if_ssid_configured(user_client, settings, ssid):
+    """The new password page has a QR code only if we know the SSID."""
+    settings.WIFI_SSID = ssid
+    response = user_client.post("/portal/password/")
+    assert ("<svg" in response.text) == bool(ssid)
+    if ssid:
+        assert response.context["qr_svg"] == qr.wifi_qr_svg(ssid, EMAIL, response.context["password"])
+        assert "Test &lt;SSID&gt;" in response.text
+
+
 def test_new_password_invalidates_old(user_client, user):
     """Changing the password stops the old one working, and logs out other sessions."""
     old = user_client.post("/portal/password/").context["password"]
@@ -201,6 +220,41 @@ def test_certificates_disabled(user_client, settings):
     settings.WIFI_CA_CERT_FILE = settings.WIFI_CA_KEY_FILE = None
     assert "/portal/certificate/" not in user_client.get("/portal/").text
     assert user_client.get("/portal/certificate/").status_code == 404
+
+
+@pytest.mark.parametrize("server_names", [[], ["radius.example.com"]])
+def test_apple_profile(user_client, ca, settings, server_names):
+    """The profile sets up the network, trusts only the RADIUS server's CA, and is the same every time."""
+    settings.WIFI_SSID = "Test <SSID>"
+    settings.RADIUS_CA_CERT_FILE = settings.WIFI_CA_CERT_FILE
+    settings.RADIUS_SERVER_NAMES = server_names
+    assert "/portal/apple-profile/" in user_client.get("/portal/").text
+    assert "/portal/apple-profile/" in user_client.post("/portal/password/").text
+
+    response = user_client.get("/portal/apple-profile/")
+    assert response.headers["Content-Type"] == "application/x-apple-aspen-config"
+    assert user_client.get("/portal/apple-profile/").content == response.content
+
+    cert, wifi = plistlib.loads(response.content)["PayloadContent"]
+    assert cert["PayloadType"] == "com.apple.security.root"
+    assert x509.load_der_x509_certificate(cert["PayloadContent"]) == ca
+    assert wifi["SSID_STR"] == "Test <SSID>"
+    eap = wifi["EAPClientConfiguration"]
+    assert eap["UserName"] == EMAIL
+    assert "UserPassword" not in eap
+    assert eap["PayloadCertificateAnchorUUID"] == [cert["PayloadUUID"]]
+    assert eap.get("TLSTrustedServerNames", []) == server_names
+
+
+@pytest.mark.parametrize("missing", ["RADIUS_CA_CERT_FILE", "WIFI_SSID"])
+def test_apple_profile_disabled(user_client, ca, settings, missing):
+    """Profiles are not offered if the RADIUS server's CA or the SSID is unknown."""
+    settings.WIFI_SSID = "Test"
+    settings.RADIUS_CA_CERT_FILE = settings.WIFI_CA_CERT_FILE
+    setattr(settings, missing, "")
+    assert "/portal/apple-profile/" not in user_client.get("/portal/").text
+    assert "/portal/apple-profile/" not in user_client.post("/portal/password/").text
+    assert user_client.get("/portal/apple-profile/").status_code == 404
 
 
 def test_google_registration():

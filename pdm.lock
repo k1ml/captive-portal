@@ -5,7 +5,7 @@
 groups = ["default", "dev", "production"]
 strategy = ["inherit_metadata"]
 lock_version = "4.5.0"
-content_hash = "sha256:6b106b7f313c7424b7ae98afaec591a0787747f9b0518ee2c34b9fba910ab238"
+content_hash = "sha256:5155d2eb9c4a0aaf19c9f43f2dc058ba3fbdae7b1c79535bde79cf93eadb92a1"
 
 [[metadata.targets]]
 requires_python = ">=3.12"
@@ -697,6 +697,20 @@ files = [
     {file = "ruff-0.15.8-py3-none-win_amd64.whl", hash = "sha256:04f79eff02a72db209d47d665ba7ebcad609d8918a134f86cb13dd132159fc89"},
     {file = "ruff-0.15.8-py3-none-win_arm64.whl", hash = "sha256:cf891fa8e3bb430c0e7fac93851a5978fc99c8fa2c053b57b118972866f8e5f2"},
     {file = "ruff-0.15.8.tar.gz", hash = "sha256:995f11f63597ee362130d1d5a327a87cb6f3f5eae3094c620bcc632329a4d26e"},
+]
+
+[[package]]
+name = "segno"
+version = "1.6.6"
+requires_python = ">=3.5"
+summary = "QR Code and Micro QR Code generator for Python"
+groups = ["default"]
+dependencies = [
+    "importlib-metadata>=3.6.0; python_version < \"3.10\"",
+]
+files = [
+    {file = "segno-1.6.6-py3-none-any.whl", hash = "sha256:28c7d081ed0cf935e0411293a465efd4d500704072cdb039778a2ab8736190c7"},
+    {file = "segno-1.6.6.tar.gz", hash = "sha256:e60933afc4b52137d323a4434c8340e0ce1e58cec71439e46680d4db188f11b3"},
 ]
 
 [[package]]

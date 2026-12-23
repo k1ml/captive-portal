@@ -194,6 +194,18 @@ LOGOUT_REDIRECT_URL = LOGIN_URL
 
 WIFI_NETWORK_NAME = os.environ.get("WIFI_NETWORK_NAME", "My Wi-Fi Network")
 
+# The exact SSID that the network broadcasts. If not configured, then users are not offered a QR code to join it:
+WIFI_SSID = os.environ.get("WIFI_SSID")
+
+# The CA that signed the RADIUS server's own certificate, as a PEM file, so that users' devices can check that they're
+# talking to the real server. If this or WIFI_SSID is not configured, then users are not offered an Apple configuration
+# profile:
+RADIUS_CA_CERT_FILE = os.environ.get("RADIUS_CA_CERT_FILE")
+
+# The name(s) in the RADIUS server's certificate. If empty, devices accept any certificate signed by the CA, so this is
+# essential if it's a public CA:
+RADIUS_SERVER_NAMES = env_list("RADIUS_SERVER_NAMES")
+
 # Increase this number to force all users to re-accept the terms and conditions. This is useful if you update them and
 # want to make sure everyone accepts the new version:
 TERMS_CURRENT_VERSION = 1

@@ -19,6 +19,13 @@
     <button type="submit" class="btn btn-primary">Generate a new password</button>
 </form>
 
+{% if apple_profile_enabled %}
+<h2 class="h4 mt-4">iPhone, iPad and Mac</h2>
+<p>Download and open this profile to set up the network on your Apple device. You will need your Wi-Fi password, so
+    generate one first if you don't have it. After downloading it, open the Settings app to install it.</p>
+<p><a class="btn btn-primary" href="{% url 'portal:apple_profile' %}">Download profile</a></p>
+{% endif %}
+
 {% if certificates_enabled %}
 <h2 class="h4 mt-4">Certificate</h2>
 <p>Instead of a password, you can install a certificate on your device.</p>

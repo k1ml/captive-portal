@@ -12,7 +12,7 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 
-from portal import certificates, radius
+from portal import apple, certificates, qr, radius
 from portal.forms import LoginForm
 from portal.models import PortalUser
 
@@ -60,6 +60,7 @@ def home(request):
         "username": username,
         "has_password": radius.has_password(username),
         "certificates_enabled": certificates.is_configured(),
+        "apple_profile_enabled": apple.is_configured(),
     }
     return render(request, "portal/home.html", context)
 
@@ -82,7 +83,29 @@ def password(request):
         request.user.save(update_fields=["password"])
         update_session_auth_hash(request, request.user)
 
-    return render(request, "portal/password.html", {"username": username, "password": new_password})
+    # We can only offer a QR code here, because we don't know the password later:
+    ssid = settings.WIFI_SSID
+    context = {
+        "username": username,
+        "password": new_password,
+        "ssid": ssid,
+        "apple_profile_enabled": apple.is_configured(),
+        "qr_svg": qr.wifi_qr_svg(ssid, username, new_password) if ssid else None,
+    }
+    return render(request, "portal/password.html", context)
+
+
+@never_cache
+@terms_required
+def apple_profile(request):
+    """Download a configuration profile for Apple devices."""
+    if not apple.is_configured():
+        raise Http404("Apple configuration profiles are not configured")
+    return HttpResponse(
+        apple.wifi_profile(radius.radius_username(request.user)),
+        content_type="application/x-apple-aspen-config",
+        headers={"Content-Disposition": 'attachment; filename="wifi.mobileconfig"'},
+    )
 
 
 @never_cache

@@ -13,5 +13,6 @@ urlpatterns = [
     path("logout/", LogoutView.as_view(), name="logout"),
     path("terms/", views.terms, name="terms"),
     path("password/", views.password, name="password"),
+    path("apple-profile/", views.apple_profile, name="apple_profile"),
     path("certificate/", views.certificate, name="certificate"),
 ]

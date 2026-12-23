@@ -39,7 +39,7 @@ You can also checkout the Django built-in admin system:
 You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB server that contains your FreeRADIUS database
 (with FreeRADIUS's own schema already loaded), and a reverse proxy to provide HTTPS.
 
-0. Create a user in the freeradius SQL database for the portal to use. For a MySQL database you can use:
+0. Create a user in the freeradius SQL database for the portal to use. If it's using a MySQL database, you can do something like this:
 
     mysql -h radius-mysql -U root -p radius
     create user portal identified by '<password>';
@@ -102,6 +102,10 @@ The Docker container gets these environment variables from `.env`. If you're not
 | `GOOGLE_OAUTH2_KEY`, `GOOGLE_OAUTH2_SECRET` | Google OAuth client. Its redirect URI is `https://<host>/social/complete/google-oauth2/`. |
 | `GOOGLE_OAUTH2_ALLOWED_DOMAINS`, `GOOGLE_OAUTH2_ALLOWED_EMAILS` | Comma-separated lists of who may log in with Google. **If both are empty, anyone with a Google account can get Wi-Fi credentials.** |
 | `RADIUS_DB_ENGINE`, `RADIUS_DB_NAME`, `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_HOST`, `RADIUS_DB_PORT` | The FreeRADIUS database. The engine is a Django one, such as `django.db.backends.postgresql` or `django.db.backends.mysql`. Their drivers are in the Docker image, or run `pdm install -G production`. The default is SQLite, in `radius.sqlite3`. |
+| `WIFI_NETWORK_NAME` | What to call the network in the user interface. |
+| `WIFI_SSID` | The exact SSID that the network broadcasts. If set, users get a QR code for joining it when they generate a password. Only some Android phones support these codes for 802.1X networks. |
+| `RADIUS_CA_CERT_FILE` | PEM file for the CA that signed the RADIUS server's own certificate. If this and `WIFI_SSID` are set, users can download a configuration profile for iPhone, iPad and Mac. It doesn't contain their password. |
+| `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential if the CA is a public one. |
 | `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
 
 The database user `RADIUS_DB_USER` needs to be able to select, insert and delete rows in the `radcheck` table. The app never changes the schema.
