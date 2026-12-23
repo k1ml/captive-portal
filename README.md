@@ -108,7 +108,7 @@ The Docker container gets these environment variables from `.env`. If you're not
 | `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential if the CA is a public one. |
 | `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
 
-The database user `RADIUS_DB_USER` needs to be able to select, insert and delete rows in the `radcheck` table. The app never changes the schema.
+The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck` table. The app never changes the schema.
 
 ## FreeRADIUS
 
@@ -116,8 +116,14 @@ The database user `RADIUS_DB_USER` needs to be able to select, insert and delete
   details to use the same database. The default sites already use it if it's enabled. This is enough for PEAP/MSCHAPv2.
 * Make sure that your users' email domains are not defined as a `realm` in `proxy.conf`, otherwise FreeRADIUS will strip the
   domain from the username or try to proxy the request, and logins will fail.
+* **Set `copy_request_to_tunnel = yes` in the `peap` section of `mods-available/eap`** (and `ttls`, if you use it). New
+  users get a `Service-Type != Login-User` check, which stops them logging in to network devices. It only matches requests
+  that have a `Service-Type`, and by default FreeRADIUS doesn't copy it into the tunnel, so without this **new users can't
+  use their Wi-Fi password at all**. Your access points must also send a `Service-Type`, normally `Framed-User`.
 * For certificates (EAP-TLS), in the `tls-config` section of `mods-available/eap`, set `ca_file` to the CA that signs user
   certificates, and uncomment `check_cert_cn = %{User-Name}` so that users can't claim to be someone else.
+
+Registered users are not allowed to login to network devices (e.g. switches and routers), which use the same RADIUS server, by default. To allow them, go to the Django Admin system (when logged in as a Django administrator), click Users, find the user and tick "Login enabled". This changes the operator on the `Service-Type` attribute from `!=` to `:=`, so that it matches login attempts. This option is should have no effect on whether they can authenticate to access the network (using 802.1x).
 
 Changing a password does not revoke certificates. The serial number of each one is listed in the Django admin system, so
 that you can revoke it using your CA's tools and give FreeRADIUS the updated CRL.

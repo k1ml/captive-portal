@@ -104,7 +104,7 @@ def test_login_required(client, path):
     for response in (client.get(f"/portal/{path}"), client.post(f"/portal/{path}")):
         assert response.status_code == 302
         assert response.url.startswith("/portal/login/")
-    assert not RadCheck.objects.exists()
+    assert not RadCheck.objects.filter(attribute="NT-Password").exists()
 
 
 def test_terms_required(client):
@@ -112,7 +112,7 @@ def test_terms_required(client):
     client.force_login(User.objects.create_user("bob", "bob@example.com"), backend="portal.backends.RadiusBackend")
     assert client.post("/portal/password/").url == "/portal/terms/"
     assert client.get("/portal/certificate/").url == "/portal/terms/"
-    assert not RadCheck.objects.exists()
+    assert not RadCheck.objects.filter(attribute="NT-Password").exists()
     assert client.get("/portal/terms/").status_code == 200
     assert client.post("/portal/terms/").url == "/portal/"
     assert client.get("/portal/").status_code == 200
@@ -138,6 +138,7 @@ def test_generate_password_and_login(user_client, client):
     assert "no-store" in response.headers["Cache-Control"]
     assert set(RadCheck.objects.values_list("username", "attribute", "op", "value")) == {
         (EMAIL, "NT-Password", ":=", radius.nt_hash(password)),
+        (EMAIL, "Service-Type", "!=", "Login-User"),
         (EMAIL, "Simultaneous-Use", ":=", "2"),
         ("bob@example.com", "NT-Password", ":=", "other"),
     }
@@ -286,3 +287,71 @@ def test_google_domain_whitelist(settings):
         google_login()
     settings.SOCIAL_AUTH_GOOGLE_OAUTH2_WHITELISTED_DOMAINS = ["example.com"]
     assert google_login()
+
+
+def login_ops(email=EMAIL):
+    """Return the operators of a user's Service-Type checks."""
+    rows = RadCheck.objects.filter(username=email, attribute="Service-Type", value="Login-User")
+    return list(rows.values_list("op", flat=True))
+
+
+def test_new_user_login_disabled():
+    """New users get a check that stops them logging in to network devices, but logging in again doesn't reset it."""
+    google_login()
+    assert login_ops() == ["!="]
+    radius.set_login_enabled(EMAIL, True)
+    google_login()
+    assert login_ops() == [":="]
+
+
+def test_new_user_without_email():
+    """Users without an email address have no RADIUS username, so they don't get a check."""
+    User.objects.create_user("bob")
+    assert not RadCheck.objects.exists()
+
+
+def save_in_admin(client, user, **changes):
+    """Load a user's admin page, and submit it with some changes. Returns the checkbox's old state."""
+    url = f"/admin/auth/user/{user.pk}/change/"
+    form = client.get(url).context["adminform"].form
+    enabled = form["login_enabled"].value()
+    data = {
+        "username": user.username,
+        "email": user.email,
+        "is_active": "on",
+        "date_joined_0": "2026-01-01",
+        "date_joined_1": "00:00:00",
+        "login_enabled": "on" if enabled else "",
+        **changes,
+    }
+    response = client.post(url, {k: v for k, v in data.items() if v})
+    assert response.status_code == 302, response.context["errors"]
+    return enabled
+
+
+def test_admin_login_enabled(admin_client, user):
+    """The checkbox shows and changes the operator, and saving without touching it changes nothing."""
+    assert not save_in_admin(admin_client, user)
+    assert login_ops() == ["!="]
+    assert not save_in_admin(admin_client, user, login_enabled="on")
+    assert login_ops() == [":="]
+    assert save_in_admin(admin_client, user)
+    assert login_ops() == [":="]
+    assert save_in_admin(admin_client, user, login_enabled="")
+    assert login_ops() == ["!="]
+
+
+def test_admin_user_without_check(admin_client, user):
+    """Users who have no check are unrestricted, so they're shown as enabled."""
+    RadCheck.objects.all().delete()
+    assert save_in_admin(admin_client, user, login_enabled="")
+    assert login_ops() == ["!="]
+
+
+def test_admin_add_user(admin_client):
+    """Users added in the admin have no email address at first, and are disabled when it's added."""
+    data = {"username": "bob", "usable_password": "false"}
+    assert admin_client.post("/admin/auth/user/add/", data).status_code == 302
+    bob = User.objects.get(username="bob")
+    assert not save_in_admin(admin_client, bob, email="Bob@example.com")
+    assert login_ops("bob@example.com") == ["!="]

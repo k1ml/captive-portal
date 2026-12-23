@@ -14,6 +14,11 @@ from portal.models import RadCheck
 PASSWORD_ALPHABET = "abcdefghjkmnpqrstuvwxyz"
 PASSWORD_LENGTH = 20
 
+# The radcheck row that controls whether a user can log in to network devices, depending on its operator:
+LOGIN_CHECK = {"attribute": "Service-Type", "value": "Login-User"}
+LOGIN_ENABLED_OP = ":="
+LOGIN_DISABLED_OP = "!="
+
 
 def generate_password():
     """Generate a random password."""
@@ -46,3 +51,26 @@ def set_password(username, password):
     with transaction.atomic(using="radius"):
         RadCheck.objects.filter(username__iexact=username, attribute__endswith="-Password").delete()
         RadCheck.objects.create(username=username, attribute="NT-Password", op=":=", value=nt_hash(password))
+
+
+def is_login_enabled(username):
+    """
+    Check whether a user may log in to network devices, i.e. make requests with Service-Type = Login-User.
+
+    Returns None if there is no Service-Type check for this user, in which case FreeRADIUS doesn't restrict them.
+    """
+    row = RadCheck.objects.filter(username__iexact=username, **LOGIN_CHECK).order_by("-id").first()
+    return None if row is None else row.op == LOGIN_ENABLED_OP
+
+
+def set_login_enabled(username, enabled):
+    """
+    Allow or forbid a user to log in to network devices.
+
+    The != operator is a condition: unless the request has a different Service-Type, FreeRADIUS ignores all of the
+    user's radcheck rows, including their password. The := operator is an assignment, so it always matches.
+    """
+    op = LOGIN_ENABLED_OP if enabled else LOGIN_DISABLED_OP
+    with transaction.atomic(using="radius"):
+        if not RadCheck.objects.filter(username__iexact=username, **LOGIN_CHECK).update(op=op):
+            RadCheck.objects.create(username=username, op=op, **LOGIN_CHECK)

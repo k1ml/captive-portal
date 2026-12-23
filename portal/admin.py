@@ -1,8 +1,51 @@
 """Admin configuration for the Portal app."""
 
+from django import forms
 from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.forms import UserChangeForm
+from django.contrib.auth.models import User
 
+from portal import radius
 from portal.models import IssuedCertificate, PortalUser
+
+
+class PortalUserChangeForm(UserChangeForm):
+    """Adds settings that are stored in the FreeRADIUS database."""
+
+    login_enabled = forms.BooleanField(
+        required=False,
+        help_text="Allow this user to log in to network devices (RADIUS requests with Service-Type = Login-User). "
+        "This doesn't affect logging in to this site, or network access (802.1x).",
+    )
+
+    def __init__(self, *args, **kwargs):
+        """Show the current state from the FreeRADIUS database."""
+        super().__init__(*args, **kwargs)
+        if self.instance.email:
+            # If there's no row (None) then nothing prevents them from logging in:
+            enabled = radius.is_login_enabled(radius.radius_username(self.instance))
+            self.initial["login_enabled"] = enabled is not False
+
+
+admin.site.unregister(User)
+
+
+@admin.register(User)
+class PortalUserAccountAdmin(UserAdmin):
+    """The standard user admin, plus settings that are stored in the FreeRADIUS database."""
+
+    form = PortalUserChangeForm
+    fieldsets = (*UserAdmin.fieldsets, ("RADIUS", {"fields": ["login_enabled"]}))
+
+    def save_model(self, request, obj, form, change):
+        """Save the user, and update the FreeRADIUS database if necessary."""
+        super().save_model(request, obj, form, change)
+        if "login_enabled" in form.cleaned_data and obj.email:  # it's not on the form for adding a user
+            username = radius.radius_username(obj)
+            enabled = form.cleaned_data["login_enabled"]
+            if radius.is_login_enabled(username) != enabled:  # including if there's no row yet
+                radius.set_login_enabled(username, enabled)
 
 
 @admin.register(PortalUser)
