@@ -90,6 +90,13 @@ def test_nt_hash():
     assert radius.nt_hash("password") == "8846F7EAEE8FB117AD06BDD830B7586C"
 
 
+def test_root_redirects_to_portal(client):
+    """The root of the site redirects to the portal."""
+    response = client.get("/")
+    assert response.status_code == 302
+    assert response.url == "/portal/"
+
+
 @pytest.mark.parametrize("path", ["", "terms/", "password/", "certificate/"])
 def test_login_required(client, path):
     """Anonymous users are sent to the login page."""
