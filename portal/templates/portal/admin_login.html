@@ -1,0 +1,9 @@
+{% extends "admin/login.html" %}
+
+{% block content %}
+{{ block.super }}
+<p style="text-align: center;">
+    Use your Django Admin password, not your Wi-Fi password, or
+    <a href="{% url 'social:begin' 'google-oauth2' %}?next={{ next|urlencode }}">log in with Google</a>.
+</p>
+{% endblock %}

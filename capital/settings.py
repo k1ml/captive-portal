@@ -47,7 +47,7 @@ CSRF_COOKIE_SECURE = not DEBUG
 # Application definition
 
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "capital.apps.PortalAdminConfig",  # replaces django.contrib.admin
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -74,7 +74,7 @@ ROOT_URLCONF = "capital.urls"
 AUTHENTICATION_BACKENDS = (
     "social_core.backends.google.GoogleOAuth2",
     "portal.backends.RadiusBackend",  # Email address and generated Wi-Fi password
-    "django.contrib.auth.backends.ModelBackend",  # Keep for superusers created with createsuperuser
+    "django.contrib.auth.backends.ModelBackend",  # Django password, only for the admin system
 )
 
 SOCIAL_AUTH_USERNAME_IS_FULL_EMAIL = True

@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from django.conf import settings
-from django.contrib.auth.models import User
+from django.contrib.auth.models import Permission, User
 from django.utils import timezone
 from social_core.backends.google import GoogleOAuth2
 from social_core.exceptions import AuthException, AuthForbidden
@@ -120,7 +120,7 @@ def test_terms_required(client):
 
 def test_user_without_email(client):
     """A superuser without an email address must not create a blank RADIUS user."""
-    client.force_login(User.objects.create_user("root"), backend="django.contrib.auth.backends.ModelBackend")
+    client.force_login(User.objects.create_user("root"), backend="social_core.backends.google.GoogleOAuth2")
     assert client.post("/portal/password/").status_code == 403
 
 
@@ -355,3 +355,131 @@ def test_admin_add_user(admin_client):
     bob = User.objects.get(username="bob")
     assert not save_in_admin(admin_client, bob, email="Bob@example.com")
     assert login_ops("bob@example.com") == ["!="]
+
+
+@pytest.mark.parametrize("password", [None, "pw"])
+def test_admin_password_help_text(admin_client, password):
+    """The admin explains which password this is, whether or not the user has one."""
+    user = User.objects.create_user("bob", "bob@example.com", password)
+    page = admin_client.get(f"/admin/auth/user/{user.pk}/change/").text
+    assert "It does not change their password to login to the network (RADIUS)" in page
+
+
+def test_admin_view_only(client, user):
+    """Staff who can only view users can open the page, although its form has no editable fields."""
+    staff = User.objects.create_user("staff", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename="view_user"))
+    client.force_login(staff, backend="django.contrib.auth.backends.ModelBackend")
+    assert client.get(f"/admin/auth/user/{user.pk}/change/").status_code == 200
+
+
+@pytest.fixture
+def staff():
+    """Create a superuser with different Django and Wi-Fi passwords."""
+    staff = User.objects.create_superuser(EMAIL, EMAIL, "django-pw")
+    PortalUser.objects.create(
+        user=staff,
+        datetime_accepted=timezone.now(),
+        version_accepted=settings.TERMS_CURRENT_VERSION,
+    )
+    radius.set_password(EMAIL, "wifi-pw")
+    return staff
+
+
+def google_complete(client, email):
+    """Return from Google's login page as a certain user."""
+    data = {"sub": email, "email": email, "email_verified": True, "name": "Test"}
+
+    def auth_complete(backend, *args, **kwargs):
+        return backend.do_auth("token", *args, **kwargs)
+
+    with (
+        patch.object(GoogleOAuth2, "auth_complete", auth_complete),
+        patch.object(GoogleOAuth2, "user_data", return_value=data),
+    ):
+        return client.get("/social/complete/google-oauth2/", {"next": "/admin/"})
+
+
+def test_admin_login_form(client, staff):
+    """The admin login form accepts the Django password, but not the Wi-Fi password."""
+    login = {"username": EMAIL, "password": "wifi-pw", "next": "/admin/"}
+    response = client.post("/admin/login/", login)
+    assert response.status_code == 200
+    assert "use your Wi-Fi password here" in response.text
+    assert client.get("/admin/").status_code == 302
+
+    assert client.post("/admin/login/", {**login, "password": "django-pw"}).url == "/admin/"
+    assert client.get("/admin/").status_code == 200
+
+
+def test_admin_after_portal_login(client, staff):
+    """Logging in to the portal with a Wi-Fi password doesn't give access to the admin."""
+    assert client.post("/portal/login/", {"username": EMAIL, "password": "wifi-pw"}).url == "/portal/"
+    assert client.get("/portal/").status_code == 200
+    assert client.get("/admin/").status_code == 302
+
+    # Generating a new password keeps the session, but doesn't change how it was started:
+    assert client.post("/portal/password/").status_code == 200
+    assert client.get("/portal/").status_code == 200
+    assert client.get("/admin/").status_code == 302
+
+
+def test_portal_refuses_django_password(client, staff):
+    """The portal login form doesn't accept the Django password."""
+    response = client.post("/portal/login/", {"username": EMAIL, "password": "django-pw"})
+    assert response.status_code == 200
+    assert "use your Django Admin password here" in response.text
+    assert client.get("/portal/").status_code == 302
+
+
+def test_portal_after_admin_login(client, staff):
+    """Logging in to the admin with a Django password doesn't give access to the portal."""
+    login = {"username": EMAIL, "password": "django-pw", "next": "/admin/"}
+    assert client.post("/admin/login/", login).url == "/admin/"
+    old_hash = RadCheck.objects.get(attribute="NT-Password").value
+    for path in ["", "terms/", "password/", "certificate/", "apple-profile/"]:
+        for response in (client.get(f"/portal/{path}"), client.post(f"/portal/{path}")):
+            assert response.status_code == 302
+            assert response.url.startswith("/portal/login/")
+    assert RadCheck.objects.get(attribute="NT-Password").value == old_hash
+
+    # The login page must not redirect back again, and the user can log in from there:
+    assert client.get("/portal/login/").status_code == 200
+    assert client.post("/portal/login/", {"username": EMAIL, "password": "wifi-pw"}).url == "/portal/"
+    assert client.get("/portal/").status_code == 200
+
+
+def test_admin_google_login(client, staff):
+    """Staff can use Google, even if they're already logged in with their Wi-Fi password."""
+    page = client.get("/admin/login/?next=/admin/auth/").text
+    assert "/social/login/google-oauth2/?next=/admin/auth/" in page
+
+    assert client.login(username=EMAIL, password="wifi-pw")
+    assert client.get("/admin/").status_code == 302
+    assert google_complete(client, EMAIL).url == "/admin/"
+    assert client.get("/admin/").status_code == 200
+    assert client.get("/portal/").status_code == 200  # Google works for both
+
+
+def test_google_account_not_linked_to_current_user(client, staff):
+    """Someone with a stolen Wi-Fi password can't link their own Google account to the user's account."""
+    assert client.login(username=EMAIL, password="wifi-pw")
+    google_complete(client, "mallory@example.com")
+    assert not staff.social_auth.exists()
+    assert client.get("/portal/terms/").context["user"].email == "mallory@example.com"
+    assert client.get("/admin/").status_code == 302
+
+
+@pytest.mark.parametrize("is_staff", [True, False])
+def test_new_password_keeps_staff_django_password(user_client, user, is_staff):
+    """Generating a Wi-Fi password removes the user's Django password, unless they're staff."""
+    user.is_staff = is_staff
+    user.set_password("django-pw")
+    user.save()
+    user_client.force_login(user, backend="social_core.backends.google.GoogleOAuth2")
+
+    assert user_client.post("/portal/password/").status_code == 200
+    user.refresh_from_db()
+    assert user.check_password("django-pw") == is_staff
+    assert user.has_usable_password() == is_staff
+    assert user_client.get("/portal/").status_code == 200  # still logged in

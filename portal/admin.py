@@ -9,6 +9,13 @@ from django.contrib.auth.models import User
 from portal import radius
 from portal.models import IssuedCertificate, PortalUser
 
+PASSWORD_HELP_TEXT = (
+    "Raw passwords are not stored, so there is no way to see the user’s password. This password is only used for "
+    "admins (staff) to login to this Django Admin system. It does not change their password to login to the network "
+    "(RADIUS) or network devices, which is stored separately in the FreeRADIUS database (as an NT-Password attribute). "
+    "To reset that, they should login using Google and generate a new password for themselves."
+)
+
 
 class PortalUserChangeForm(UserChangeForm):
     """Adds settings that are stored in the FreeRADIUS database."""
@@ -22,6 +29,9 @@ class PortalUserChangeForm(UserChangeForm):
     def __init__(self, *args, **kwargs):
         """Show the current state from the FreeRADIUS database."""
         super().__init__(*args, **kwargs)
+        # Set this here because UserChangeForm replaces it if the user has no password, as most of ours don't:
+        if "password" in self.fields:  # it's not there for staff who can only view users
+            self.fields["password"].help_text = PASSWORD_HELP_TEXT
         if self.instance.email:
             # If there's no row (None) then nothing prevents them from logging in:
             enabled = radius.is_login_enabled(radius.radius_username(self.instance))

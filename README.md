@@ -29,10 +29,7 @@ To get started with development:
 * pdm run manage.py runserver
 * Open http://127.0.0.1:8000/portal/ in your browser.
 
-You can also checkout the Django built-in admin system:
-
-* Create a user if necessary: `pdm run manage.py createsuperuser`
-* Open http://127.0.0.1:8000/admin/ in your browser.
+You can also checkout the Django built-in admin system. See the "Admin system" section below.
 
 ## Deploying with Docker
 
@@ -74,9 +71,7 @@ You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB ser
         reverse_proxy 127.0.0.1:8000
     }
 
-6. Open `https://<hostname>/portal/`. To use the admin system at `/admin/`, first create a user:
-
-    docker compose exec portal python manage.py createsuperuser
+6. Open `https://<hostname>/portal/`.
 
 After changing `.env`, run `docker compose up -d` again (`restart` doesn't reload it). To upgrade, `git pull` and repeat
 step 4.
@@ -130,3 +125,32 @@ that you can revoke it using your CA's tools and give FreeRADIUS the updated CRL
 
 Similarly, deactivating or deleting a Django user stops them logging in here, but doesn't remove their Wi-Fi access. Delete
 their rows from `radcheck` and revoke their certificates as well.
+
+## Admin system
+
+The Django Admin system can be used to add, remove and modify users. To use it for the first time, you will need to create a super-user:
+
+    docker compose exec portal python manage.py createsuperuser
+
+Then click on Admin in the navbar, or go to the `/admin/` URI.
+
+You will need to login using an account with "Staff status" or "Superuser", which can only be set/changed by another staff/super user.
+
+Every staff/super user has two passwords: a Django password and a wi-fi/RADIUS password (stored in the RADIUS server's SQL database as a hashed NT-Password attribute).
+
+* Accessing the portal requires the wi-fi password, or an OIDC (Google) login.
+* Accessing the admin system requires the Django password, or an OIDC (Google) login.
+* Changing the wi-fi password can be done from the portal, by clicking the "Generate a new password" button.
+* Changing the Django password can be done from the admin system, from Users/<Username>/Password.
+
+| Log in with	| Portal | Admin (staff only) |
+| --- | --- | --- |
+| Google | Yes | Yes |
+| Wi-Fi password | Yes | No |
+| Django password	| No | Yes |
+
+Normal wi-fi users have no Django password and cannot login to the admin system until one is created for them (as well as having staff or superuser enabled).
+
+If you have already logged into the portal using your wi-fi password, you will need to login again to access the admin system, and vice versa. If you login using OIDC (Google), you won't have to login again, because it authenticates you to both systems.
+
+The "Change user" form can also be used to toggle the "Login enabled" checkbox, which allows them to login to network devices (e.g. switches and routers). It does not affect whether they can login to the portal or the admin system.

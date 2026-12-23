@@ -5,6 +5,11 @@ from django.contrib.auth.backends import ModelBackend
 
 from portal.radius import check_password
 
+# How users can log in with a password, as recorded in their session. Wi-Fi passwords are only for the portal, and
+# Django passwords are only for the admin system. Google works for both.
+RADIUS_BACKEND = "portal.backends.RadiusBackend"
+DJANGO_BACKEND = "django.contrib.auth.backends.ModelBackend"
+
 
 class RadiusBackend(ModelBackend):
     """Logs users in with their email address and Wi-Fi password, as stored in the FreeRADIUS database."""

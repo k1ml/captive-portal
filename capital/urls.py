@@ -20,9 +20,12 @@ from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
 
+from portal.views import social_complete
+
 urlpatterns = [
     path("", RedirectView.as_view(pattern_name="portal:home")),
     path("admin/", admin.site.urls),
     path("portal/", include("portal.urls", namespace="portal")),
+    path("social/complete/<str:backend>/", social_complete),  # overrides the one in social_django.urls
     path("social/", include("social_django.urls", namespace="social")),
 ]

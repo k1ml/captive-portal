@@ -3,18 +3,37 @@
 from functools import wraps
 
 from django.conf import settings
-from django.contrib.auth import update_session_auth_hash
-from django.contrib.auth.decorators import login_required
-from django.contrib.auth.views import LoginView
+from django.contrib.auth import BACKEND_SESSION_KEY, update_session_auth_hash
+from django.contrib.auth.models import AnonymousUser
+from django.contrib.auth.views import LoginView, redirect_to_login
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from social_django.views import complete
 
 from portal import apple, certificates, qr, radius
+from portal.backends import DJANGO_BACKEND
 from portal.forms import LoginForm
 from portal.models import PortalUser
+
+
+def is_portal_session(request):
+    """Check that the user is logged in, and not with their Django password, which is only for the admin system."""
+    return request.user.is_authenticated and request.session.get(BACKEND_SESSION_KEY) != DJANGO_BACKEND
+
+
+def portal_login_required(view):
+    """Require the user to have logged in with Google or their Wi-Fi password before using a view."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not is_portal_session(request):
+            return redirect_to_login(request.get_full_path())
+        return view(request, *args, **kwargs)
+
+    return wrapper
 
 
 class Login(LoginView):
@@ -22,7 +41,23 @@ class Login(LoginView):
 
     template_name = "portal/login.html"
     authentication_form = LoginForm
-    redirect_authenticated_user = True
+
+    def dispatch(self, request, *args, **kwargs):
+        """Skip the login page if the user is already logged in, but not if it's only to the admin system."""
+        self.redirect_authenticated_user = is_portal_session(request)
+        return super().dispatch(request, *args, **kwargs)
+
+
+@never_cache
+def social_complete(request, backend):
+    """
+    Finish logging in with Google, ignoring any user who is already logged in.
+
+    Otherwise social_django would link the Google account to that user, whatever its email address. Someone who had only
+    their Wi-Fi password could then log in with Google as them, and so get into the admin system.
+    """
+    request.user = AnonymousUser()
+    return complete(request, backend)
 
 
 def terms_required(view):
@@ -37,10 +72,10 @@ def terms_required(view):
             return redirect("portal:terms")
         return view(request, *args, **kwargs)
 
-    return login_required(wrapper)
+    return portal_login_required(wrapper)
 
 
-@login_required
+@portal_login_required
 def terms(request):
     """Ask the user to accept the terms and conditions."""
     if request.method == "POST":
@@ -76,9 +111,10 @@ def password(request):
     new_password = radius.generate_password()
     radius.set_password(username, new_password)
 
-    # Portal users have no Django password. Setting a new unusable one changes the session hash, which logs out any
-    # other sessions that might have been opened with the old Wi-Fi password.
-    if not request.user.has_usable_password():
+    # Staff may have a separate Django password for the admin system, so leave that alone. For everyone else, remove any
+    # Django password. Setting a new unusable one also changes the session hash, which logs out any other sessions that
+    # might have been opened with the old Wi-Fi password.
+    if not (request.user.is_staff and request.user.has_usable_password()):
         request.user.set_unusable_password()
         request.user.save(update_fields=["password"])
         update_session_auth_hash(request, request.user)
