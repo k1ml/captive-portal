@@ -9,3 +9,8 @@ h2.h3 {
     margin-top: 0.75em;
     margin-bottom: 0.25em;
 }
+
+.navbar {
+    background-color: #77C23A;
+    filter: drop-shadow(0 0 8px #000);
+}
