@@ -30,6 +30,7 @@ class PortalAdminSite(AdminSite):
 
     login_form = PortalAdminLoginForm
     login_template = "portal/admin_login.html"
+    site_url = None  # Hide "View site", because our base_site.html has a "Return to portal" link instead
 
     def has_permission(self, request):
         """Refuse sessions that were started on the portal's own login page with a Wi-Fi password."""

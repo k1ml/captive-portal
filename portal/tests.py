@@ -365,6 +365,15 @@ def test_admin_password_help_text(admin_client, password):
     assert "It does not change their password to login to the network (RADIUS)" in page
 
 
+def test_admin_portal_link(admin_client):
+    """The admin header links back to the portal, instead of Django's "View site" link."""
+    for url in ["/admin/", "/admin/auth/user/"]:
+        page = admin_client.get(url).text
+        assert '<a href="/portal/">Return to portal</a>' in page
+        assert "View site" not in page
+        assert "Log out" in page
+
+
 def test_admin_view_only(client, user):
     """Staff who can only view users can open the page, although its form has no editable fields."""
     staff = User.objects.create_user("staff", is_staff=True)
