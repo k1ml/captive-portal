@@ -13,8 +13,9 @@ RUN pdm config python.use_venv true && pdm sync --prod -G production --no-editab
 
 FROM python:3.14-slim
 
+# The SSH client is for RADIUS_RESTART_COMMAND:
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libmariadb3 \
+    && apt-get install -y --no-install-recommends libmariadb3 openssh-client \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --create-home portal \
     && install -d -o portal -g portal /data

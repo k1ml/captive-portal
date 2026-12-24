@@ -13,6 +13,8 @@ services:
       - portal-data:/data
       # The CA for signing user certificates (optional):
       - "${WIFI_CA_DIR:-./ca}:/ca:ro"
+      # The SSH key for restarting FreeRADIUS (optional):
+      - "${RADIUS_SSH_DIR:-./ssh}:/ssh:ro"
     extra_hosts:
       # Lets RADIUS_DB_HOST=host.docker.internal reach a database server on the Docker host, on Linux as well:
       - "host.docker.internal:host-gateway"

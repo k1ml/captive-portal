@@ -2,14 +2,15 @@
 
 from django import forms
 from django.conf import settings
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.contrib.admin.widgets import AdminTextareaWidget
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.models import User
+from django.db import transaction
 
 from portal import radius
-from portal.models import IssuedCertificate, PortalUser
+from portal.models import IssuedCertificate, Nas, PortalUser
 
 PASSWORD_HELP_TEXT = (
     "Raw passwords are not stored, so there is no way to see the user’s password. This password is only used for "
@@ -120,3 +121,80 @@ class IssuedCertificateAdmin(admin.ModelAdmin):
     def has_delete_permission(self, request, obj=None):
         """Records of certificates must be kept, in case they need to be revoked."""
         return False
+
+
+class NasForm(forms.ModelForm):
+    """Never shows the current shared secret, so that it can't be read from the page."""
+
+    secret = forms.CharField(
+        label="Shared secret",
+        max_length=Nas._meta.get_field("secret").max_length,
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password", "class": "vTextField"}),
+        help_text="Must be the same as on the device.",
+    )
+
+    def __init__(self, *args, **kwargs):
+        """Make the secret optional if there already is one."""
+        super().__init__(*args, **kwargs)
+        self.current_secret = self.instance.secret
+        if self.current_secret and "secret" in self.fields:  # it's not there for staff who can only view
+            self.initial["secret"] = ""
+            self.fields["secret"].required = False
+            self.fields["secret"].help_text += " The current one is not shown. Leave it blank to keep it."
+
+    def clean_secret(self):
+        """Keep the current secret if a new one wasn't entered."""
+        return self.cleaned_data["secret"] or self.current_secret
+
+
+@admin.register(Nas)
+class NasAdmin(admin.ModelAdmin):
+    """Manages the devices that may use the RADIUS server, in the FreeRADIUS database."""
+
+    form = NasForm
+    list_display = ["shortname", "nasname", "type", "server", "description"]
+    search_fields = ["shortname", "nasname", "description"]
+    ordering = ["shortname"]
+
+    def get_fieldsets(self, request, obj=None):
+        """Explain when changes take effect, and hide the credentials from staff who can only view."""
+        fields = ["nasname", "shortname", "description", "secret", "type", "server", "ports", "community"]
+        if obj and not self.has_change_permission(request, obj):
+            fields = [name for name in fields if name not in {"secret", "community"}]
+        if settings.RADIUS_RESTART_COMMAND:
+            description = "FreeRADIUS only reads these when it starts, so saving changes restarts it."
+        else:
+            description = "FreeRADIUS only reads these when it starts, so restart it after making changes."
+        return [(None, {"fields": fields, "description": description})]
+
+    def save_model(self, request, obj, form, change):
+        """Save the device, and restart FreeRADIUS if anything changed."""
+        super().save_model(request, obj, form, change)
+        if form.changed_data:
+            self.restart_radius(request)
+
+    def delete_model(self, request, obj):
+        """Delete the device, and restart FreeRADIUS."""
+        super().delete_model(request, obj)
+        self.restart_radius(request)
+
+    def delete_queryset(self, request, queryset):
+        """Delete several devices, and restart FreeRADIUS once."""
+        super().delete_queryset(request, queryset)
+        self.restart_radius(request)
+
+    def restart_radius(self, request):
+        """Restart FreeRADIUS if configured, once the changes are committed so that it can see them."""
+
+        def restart():
+            if radius.restart_server():
+                messages.success(request, "FreeRADIUS was told to restart.")
+            else:
+                messages.error(
+                    request,
+                    "Your changes were saved, but the command to restart FreeRADIUS failed, so they might not have "
+                    "taken effect. See the portal's log for details.",
+                )
+
+        if settings.RADIUS_RESTART_COMMAND:
+            transaction.on_commit(restart, using="radius")

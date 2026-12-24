@@ -1,8 +1,12 @@
 """Manage users' Wi-Fi passwords in the FreeRADIUS SQL database."""
 
+import logging
 import secrets
+import shlex
+import subprocess
 
 from Crypto.Hash import MD4
+from django.conf import settings
 from django.db import transaction
 from django.utils.crypto import constant_time_compare
 
@@ -21,6 +25,11 @@ LOGIN_DISABLED_OP = "!="
 
 # The radreply attribute that chooses a user's group (i.e. permissions) when they log in to a MikroTik device:
 MIKROTIK_GROUP = "Mikrotik-Group"
+
+# How many seconds to wait for the restart command. Must be less than gunicorn's worker timeout, which is 30 by default:
+RESTART_TIMEOUT = 20
+
+logger = logging.getLogger(__name__)
 
 
 def generate_password():
@@ -96,3 +105,24 @@ def set_mikrotik_group(username, group):
         RadReply.objects.filter(username__iexact=username, attribute=MIKROTIK_GROUP).delete()
         if group:
             RadReply.objects.create(username=username, attribute=MIKROTIK_GROUP, op=":=", value=group)
+
+
+def restart_server():
+    """Run the configured command to restart FreeRADIUS. Returns whether it succeeded, and logs the reason if not."""
+    try:
+        result = subprocess.run(
+            shlex.split(settings.RADIUS_RESTART_COMMAND),
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+            timeout=RESTART_TIMEOUT,
+            check=False,
+        )
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:  # ValueError if the quotes don't match
+        logger.error("Failed to run RADIUS_RESTART_COMMAND: %s", exc)
+        return False
+    if result.returncode:
+        logger.error("RADIUS_RESTART_COMMAND failed with status %s: %s", result.returncode, result.stdout.strip())
+    return result.returncode == 0

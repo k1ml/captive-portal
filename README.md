@@ -43,6 +43,7 @@ You will need Docker with the Compose plugin, a PostgreSQL, MySQL or MariaDB ser
     create user portal identified by '<password>';
     grant select,insert,update,delete on radcheck to portal;
     grant select,insert,update,delete on radreply to portal;
+    grant select,insert,update,delete on nas to portal;
     ```
 
 2. Create your settings file, and make it private because it will contain secrets:
@@ -111,13 +112,14 @@ The Docker container gets these environment variables from `.env`. If you're not
 | `GOOGLE_OAUTH2_ALLOWED_DOMAINS`, `GOOGLE_OAUTH2_ALLOWED_EMAILS` | Comma-separated lists of who may log in with Google. **If both are empty, anyone with a Google account can get Wi-Fi credentials.** |
 | `RADIUS_DB_ENGINE`, `RADIUS_DB_NAME`, `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_HOST`, `RADIUS_DB_PORT` | The FreeRADIUS database. The engine is a Django one, such as `django.db.backends.postgresql` or `django.db.backends.mysql`. Their drivers are in the Docker image, or run `pdm install -G production`. The default is SQLite, in `radius.sqlite3`. |
 | `MIKROTIK_GROUPS` | Comma-separated MikroTik user groups that administrators can choose from. The default is `read,write,full`, which are built in to RouterOS. |
+| `RADIUS_RESTART_COMMAND` | Command to run after changing RADIUS clients in the admin system, to restart FreeRADIUS. Not run by a shell. If empty, you need to restart it yourself. See [below](#restarting-freeradius-automatically). |
 | `WIFI_NETWORK_NAME` | What to call the network in the user interface. |
 | `WIFI_SSID` | The exact SSID that the network broadcasts. If set, users get a QR code for joining it when they generate a password. Only some Android phones support these codes for 802.1X networks. |
 | `RADIUS_CA_CERT_FILE` | PEM file for the CA that signed the RADIUS server's own certificate. If this and `WIFI_SSID` are set, users can download a configuration profile for iPhone, iPad and Mac. It doesn't contain their password. |
 | `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential if the CA is a public one. |
 | `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
 
-The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck` and `radreply` tables. The app never changes the schema.
+The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck`, `radreply` and `nas` tables. The app never changes the schema.
 
 ## FreeRADIUS
 
@@ -131,6 +133,8 @@ The database user `RADIUS_DB_USER` needs to be able to select, insert, update an
   use their Wi-Fi password at all**. Your access points must also send a `Service-Type`, normally `Framed-User`.
 * For certificates (EAP-TLS), in the `tls-config` section of `mods-available/eap`, set `ca_file` to the CA that signs user
   certificates, and uncomment `check_cert_cn = %{User-Name}` so that users can't claim to be someone else.
+* To manage RADIUS clients (access points, switches etc.) in the admin system, set `read_clients = yes` in
+  `mods-available/sql`, so that FreeRADIUS loads them from the `nas` table as well as `clients.conf`.
 
 ## Shared RADIUS database
 
@@ -188,3 +192,49 @@ The "Change user" form can also be used to stop a user from accessing the Wi-Fi 
 Ticking the box doesn't disconnect devices that are already online, or revoke existing certificates. The user can still connect with those until you revoke them (see [Passwords](#passwords) above).
 
 Unticking the box lets them generate a new password or certificate, but doesn't restore the old password.
+
+### RADIUS clients (NAS devices)
+
+Every device that sends requests to the RADIUS server, such as an access point, switch or router, must be registered with it and have a shared secret. To add, change or remove them in the `nas` table, click "NAS devices (RADIUS clients)". This needs `read_clients = yes` (see [FreeRADIUS](#freeradius) above).
+
+**FreeRADIUS only reads this table when it starts, so you need to restart it after making changes**, unless you set up the portal to do it (see below). Shared secrets are stored unencrypted, because FreeRADIUS needs them, but the admin system never shows them. To keep the current one when changing a device, leave it blank.
+
+### Restarting FreeRADIUS automatically
+
+The portal can run a command each time you add, change or delete a RADIUS client (NAS device). For example, to restart it on another host using an SSH key that can't do anything else:
+
+1. On the Docker host, create the key, and get the RADIUS server's host key. Check that its fingerprint is right:
+
+    ```bash
+    mkdir ssh
+    ssh-keygen -t ed25519 -N '' -f ssh/id_ed25519
+    ssh-keyscan radius.example.org > ssh/known_hosts
+    ssh-keygen -lf ssh/known_hosts
+    sudo chown -R 1000 ssh && sudo chmod 700 ssh
+    ```
+
+2. On the RADIUS server, create a user called `radius-restart`, and allow it to restart the service by running `visudo -f /etc/sudoers.d/radius-restart` and adding this line. The service might be called `radiusd` instead:
+
+    ```
+    radius-restart ALL=(root) NOPASSWD: /usr/bin/systemctl restart freeradius
+    ```
+
+3. Add the public key to that user's `~/.ssh/authorized_keys`, with these restrictions:
+
+    ```
+    restrict,command="sudo /usr/bin/systemctl restart freeradius" ssh-ed25519 AAAA... portal
+    ```
+
+4. Test that it works, without asking for a password:
+
+    ```
+    ssh -T -i ssh/id_ed25519 radius-restart@radius.example.org
+    ```
+
+4. Set the command in `.env`, then run `docker compose up -d --build`:
+
+    ```bash
+    RADIUS_RESTART_COMMAND=ssh -i /ssh/id_ed25519 -o BatchMode=yes -o ConnectTimeout=10 -o UserKnownHostsFile=/ssh/known_hosts radius-restart@radius.example.org
+    ```
+
+The command has 20 seconds to finish. If it fails, your changes are still saved, the admin system shows an error, and the reason is in the portal's log (`docker compose logs`).

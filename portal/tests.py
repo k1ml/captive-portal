@@ -2,6 +2,8 @@
 
 import plistlib
 import re
+import shlex
+import sys
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -19,7 +21,7 @@ from social_core.exceptions import AuthException, AuthForbidden
 from social_django.utils import load_strategy
 
 from portal import qr, radius
-from portal.models import IssuedCertificate, PortalUser, RadCheck, RadReply
+from portal.models import IssuedCertificate, Nas, PortalUser, RadCheck, RadReply
 
 pytestmark = pytest.mark.django_db(databases=["default", "radius"])
 
@@ -595,3 +597,121 @@ def test_new_password_keeps_staff_django_password(user_client, user, is_staff):
     assert user.check_password("django-pw") == is_staff
     assert user.has_usable_password() == is_staff
     assert user_client.get("/portal/").status_code == 200  # still logged in
+
+
+NAS = {"nasname": "192.0.2.1", "shortname": "ap1", "type": "other", "secret": "s3cret-value"}
+
+
+def test_admin_nas(admin_client):
+    """RADIUS clients can be added, changed and deleted, without ever showing the secret."""
+    url = "/admin/portal/nas/"
+    assert admin_client.post(f"{url}add/", {**NAS, "secret": ""}).status_code == 200  # required
+    assert admin_client.post(f"{url}add/", NAS).status_code == 302
+    nas = Nas.objects.get()
+    assert (nas.nasname, nas.secret, nas.server, nas.ports) == ("192.0.2.1", "s3cret-value", None, None)
+
+    change = f"{url}{nas.pk}/change/"
+    assert "ap1" in admin_client.get(url).text
+    page = admin_client.get(change).text
+    assert "restart it after making changes" in page
+    assert "s3cret-value" not in page
+
+    # A blank secret keeps the current one:
+    assert admin_client.post(change, {**NAS, "secret": "", "shortname": "ap2"}).status_code == 302
+    nas.refresh_from_db()
+    assert (nas.shortname, nas.secret) == ("ap2", "s3cret-value")
+    assert admin_client.post(change, {**NAS, "secret": "new"}).status_code == 302
+    nas.refresh_from_db()
+    assert nas.secret == "new"
+
+    assert admin_client.post(f"{url}{nas.pk}/delete/", {"post": "yes"}).status_code == 302
+    assert not Nas.objects.exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "valid"),
+    [
+        ("192.0.2.0/24", True),
+        ("2001:db8::1", True),
+        ("ap-1.example.com", True),
+        ("192.0.2.300", False),
+        ("192.0.2.0/33", False),
+        ("two words", False),
+        ("192.0.2.9", False),  # already exists
+    ],
+)
+def test_admin_nas_address(admin_client, name, valid):
+    """Addresses that FreeRADIUS would refuse are not accepted, including duplicates."""
+    Nas.objects.create(**{**NAS, "nasname": "192.0.2.9"})
+    response = admin_client.post("/admin/portal/nas/add/", {**NAS, "nasname": name})
+    assert response.status_code == (302 if valid else 200)
+    assert Nas.objects.filter(nasname=name).exists() == (valid or name == "192.0.2.9")
+
+
+def test_admin_nas_view_only(client):
+    """Staff who can only view devices don't see their credentials."""
+    nas = Nas.objects.create(**NAS, community="c0mmunity")
+    staff = User.objects.create_user("staff", is_staff=True)
+    staff.user_permissions.add(Permission.objects.get(codename="view_nas"))
+    client.force_login(staff, backend="django.contrib.auth.backends.ModelBackend")
+    response = client.get(f"/admin/portal/nas/{nas.pk}/change/")
+    assert response.status_code == 200
+    assert "192.0.2.1" in response.text
+    assert "s3cret-value" not in response.text
+    assert "c0mmunity" not in response.text
+
+
+@pytest.fixture
+def restart_log(settings, tmp_path):
+    """Configure a restart command that writes a line to a file each time it runs, and return the file's path."""
+    path = tmp_path / "log with spaces"
+    code = "import sys; open(sys.argv[1], 'a').write('restarted\\n')"
+    settings.RADIUS_RESTART_COMMAND = shlex.join([sys.executable, "-c", code, str(path)])
+    return path
+
+
+def test_nas_restart(admin_client, restart_log, django_capture_on_commit_callbacks):
+    """Every change to the devices restarts FreeRADIUS once, after it's committed."""
+
+    def post(path, data):
+        """Submit a page, and return how many times the command has run in total."""
+        with django_capture_on_commit_callbacks(using="radius", execute=True):
+            before = restart_log.read_text() if restart_log.exists() else ""
+            response = admin_client.post(f"/admin/portal/nas/{path}", data)
+            assert response.status_code == 302
+            assert (restart_log.read_text() if restart_log.exists() else "") == before  # not committed yet
+        return restart_log.read_text().count("restarted")
+
+    assert post("add/", NAS) == 1
+    nas = Nas.objects.get()
+    assert "saving changes restarts it" in admin_client.get(f"/admin/portal/nas/{nas.pk}/change/").text
+    assert post(f"{nas.pk}/change/", {**NAS, "secret": ""}) == 1  # nothing changed
+    assert post(f"{nas.pk}/change/", {**NAS, "secret": "new"}) == 2
+    assert post(f"{nas.pk}/delete/", {"post": "yes"}) == 3
+
+    several = [Nas.objects.create(**{**NAS, "nasname": f"192.0.2.{n}"}).pk for n in (1, 2, 3)]
+    assert post("", {"action": "delete_selected", "_selected_action": several, "post": "yes"}) == 4
+    assert not Nas.objects.exists()
+
+
+@pytest.mark.django_db(databases=["default", "radius"], transaction=True)
+@pytest.mark.parametrize(("status", "message"), [(0, "was told to restart"), (1, "restart FreeRADIUS failed")])
+def test_nas_restart_message(admin_client, settings, status, message):
+    """The administrator is told whether the restart worked, and the change is saved either way."""
+    settings.RADIUS_RESTART_COMMAND = shlex.join([sys.executable, "-c", f"raise SystemExit({status})"])
+    assert message in admin_client.post("/admin/portal/nas/add/", NAS, follow=True).text
+    assert Nas.objects.exists()
+    Nas.objects.all().delete()  # because this table is unmanaged, so it isn't emptied automatically
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["/nonexistent/command", "unmatched 'quote", "sleep 5", "sh -c 'echo oops; exit 3'"],
+)
+def test_restart_failure(settings, monkeypatch, caplog, command):
+    """Failures are logged, but don't raise exceptions."""
+    monkeypatch.setattr(radius, "RESTART_TIMEOUT", 0.5)
+    settings.RADIUS_RESTART_COMMAND = command
+    assert not radius.restart_server()
+    assert "RADIUS_RESTART_COMMAND" in caplog.text
+    assert ("oops" in caplog.text) == ("oops" in command)

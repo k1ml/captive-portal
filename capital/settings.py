@@ -210,6 +210,10 @@ RADIUS_SERVER_NAMES = env_list("RADIUS_SERVER_NAMES")
 # groups:
 MIKROTIK_GROUPS = env_list("MIKROTIK_GROUPS", "read,write,full")
 
+# The command to run after changing the FreeRADIUS nas table in the admin system, because FreeRADIUS only reads it when
+# it starts. It's not run by a shell. If empty, administrators are told to restart FreeRADIUS themselves:
+RADIUS_RESTART_COMMAND = os.environ.get("RADIUS_RESTART_COMMAND", "").strip()
+
 # Increase this number to force all users to re-accept the terms and conditions. This is useful if you update them and
 # want to make sure everyone accepts the new version:
 TERMS_CURRENT_VERSION = 1
