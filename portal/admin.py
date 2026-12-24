@@ -3,6 +3,7 @@
 from django import forms
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.admin.widgets import AdminTextareaWidget
 from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import UserChangeForm
 from django.contrib.auth.models import User
@@ -19,8 +20,12 @@ PASSWORD_HELP_TEXT = (
 
 
 class PortalUserChangeForm(UserChangeForm):
-    """Adds settings that are stored in the FreeRADIUS database."""
+    """Adds settings that are stored in the FreeRADIUS database, or in PortalUser."""
 
+    wifi_disabled = PortalUser._meta.get_field("wifi_disabled").formfield()
+    wifi_disabled_message = PortalUser._meta.get_field("wifi_disabled_message").formfield(
+        widget=AdminTextareaWidget,
+    )
     login_enabled = forms.BooleanField(
         required=False,
         help_text="Allow this user to log in to network devices (RADIUS requests with Service-Type = Login-User). "
@@ -34,11 +39,15 @@ class PortalUserChangeForm(UserChangeForm):
     )
 
     def __init__(self, *args, **kwargs):
-        """Show the current state from the FreeRADIUS database."""
+        """Show the current state from the FreeRADIUS database and PortalUser."""
         super().__init__(*args, **kwargs)
         # Set this here because UserChangeForm replaces it if the user has no password, as most of ours don't:
         if "password" in self.fields:  # it's not there for staff who can only view users
             self.fields["password"].help_text = PASSWORD_HELP_TEXT
+        portal_user = PortalUser.objects.filter(user=self.instance.pk).first()
+        if portal_user:
+            self.initial["wifi_disabled"] = portal_user.wifi_disabled
+            self.initial["wifi_disabled_message"] = portal_user.wifi_disabled_message
         group = ""
         if self.instance.email:
             username = radius.radius_username(self.instance)
@@ -56,14 +65,25 @@ admin.site.unregister(User)
 
 @admin.register(User)
 class PortalUserAccountAdmin(UserAdmin):
-    """The standard user admin, plus settings that are stored in the FreeRADIUS database."""
+    """The standard user admin, plus our own settings for each user."""
 
     form = PortalUserChangeForm
-    fieldsets = (*UserAdmin.fieldsets, ("RADIUS", {"fields": ["login_enabled", "mikrotik_group"]}))
+    fieldsets = (
+        *UserAdmin.fieldsets,
+        ("Wi-Fi access", {"fields": ["wifi_disabled", "wifi_disabled_message"]}),
+        ("Network device access", {"fields": ["login_enabled", "mikrotik_group"]}),
+    )
 
     def save_model(self, request, obj, form, change):
-        """Save the user, and update the FreeRADIUS database if necessary."""
+        """Save the user, and update PortalUser and the FreeRADIUS database if necessary."""
         super().save_model(request, obj, form, change)
+        if "wifi_disabled" in form.cleaned_data:
+            names = ["wifi_disabled", "wifi_disabled_message"]
+            values = {name: form.cleaned_data[name] for name in names}
+            if any(values.values()):
+                PortalUser.objects.update_or_create(user=obj, defaults=values)  # a signal deletes the password
+            else:  # don't create a row just to store the defaults
+                PortalUser.objects.filter(user=obj).update(**values)
         if "login_enabled" in form.cleaned_data and obj.email:  # these aren't on the form for adding a user
             username = radius.radius_username(obj)
             enabled = form.cleaned_data["login_enabled"]
@@ -76,9 +96,10 @@ class PortalUserAccountAdmin(UserAdmin):
 
 @admin.register(PortalUser)
 class PortalUserAdmin(admin.ModelAdmin):
-    """Shows who has accepted the terms and conditions."""
+    """Shows who has accepted the terms and conditions, and whose Wi-Fi access is disabled."""
 
-    list_display = ["user", "version_accepted", "datetime_accepted"]
+    list_display = ["user", "version_accepted", "datetime_accepted", "wifi_disabled"]
+    list_filter = ["wifi_disabled"]
 
 
 @admin.register(IssuedCertificate)

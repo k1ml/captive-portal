@@ -180,3 +180,11 @@ their rows from `radcheck` and `radreply`, and revoke their certificates as well
 The "Change user" form can also be used to toggle the "Login enabled" checkbox, which allows them to login to network devices (e.g. switches and routers). Ticking the box changes the operator on the `Service-Type` attribute from `!=` to `:=`, so that it matches login attempts. It does not affect whether they can login to the portal or the admin system.
 
 It can also be used to set (or delete) the user's `Mikrotik-Group` attribute in the `radreply` table, which controls how much access users will have when they log into a Mikrotik router using their RADIUS account. You can configure the dropdown options (to match your Mikrotik groups) with the `MIKROTIK_GROUPS` setting.
+
+### Disabling a user's Wi-Fi access
+
+The "Change user" form can also be used to stop a user from accessing the Wi-Fi network. To do this, tick "Wi-Fi access disabled". This deletes their existing password from `radcheck`, and the portal tells them that their access is disabled instead of allowing them to generate a new password or certificate. You can add a message to explain why.
+
+Ticking the box doesn't disconnect devices that are already online, or revoke existing certificates. The user can still connect with those until you revoke them (see [Passwords](#passwords) above).
+
+Unticking the box lets them generate a new password or certificate, but doesn't restore the old password.

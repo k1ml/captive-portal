@@ -75,6 +75,18 @@ def terms_required(view):
     return portal_login_required(wrapper)
 
 
+def wifi_access_required(view):
+    """Require the user to have accepted the terms, and not to be disabled, before using a view."""
+
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if request.user.portal_user.wifi_disabled:
+            return redirect("portal:home")  # which explains why
+        return view(request, *args, **kwargs)
+
+    return terms_required(wrapper)
+
+
 @portal_login_required
 def terms(request):
     """Ask the user to accept the terms and conditions."""
@@ -93,6 +105,7 @@ def home(request):
     username = radius.radius_username(request.user)
     context = {
         "username": username,
+        "portal_user": request.user.portal_user,
         "has_password": radius.has_password(username),
         "certificates_enabled": certificates.is_configured(),
         "apple_profile_enabled": apple.is_configured(),
@@ -101,7 +114,7 @@ def home(request):
 
 
 @never_cache
-@terms_required
+@wifi_access_required
 def password(request):
     """Generate a new password, and show it to the user this once."""
     if request.method != "POST":  # e.g. redirected back here after logging in again
@@ -132,7 +145,7 @@ def password(request):
 
 
 @never_cache
-@terms_required
+@wifi_access_required
 def apple_profile(request):
     """Download a configuration profile for Apple devices."""
     if not apple.is_configured():
@@ -145,7 +158,7 @@ def apple_profile(request):
 
 
 @never_cache
-@terms_required
+@wifi_access_required
 def certificate(request):
     """Show the passphrase for a certificate (GET), then generate and download the certificate (POST)."""
     if not certificates.is_configured():

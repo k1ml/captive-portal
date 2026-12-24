@@ -323,6 +323,8 @@ def save_in_admin(client, user, **changes):
         "date_joined_1": "00:00:00",
         "login_enabled": "on" if enabled else "",
         "mikrotik_group": form["mikrotik_group"].value(),
+        "wifi_disabled": "on" if form["wifi_disabled"].value() else "",
+        "wifi_disabled_message": form["wifi_disabled_message"].value(),
         **changes,
     }
     response = client.post(url, {k: v for k, v in data.items() if v})
@@ -347,6 +349,73 @@ def test_admin_user_without_check(admin_client, user):
     RadCheck.objects.all().delete()
     assert save_in_admin(admin_client, user, login_enabled="")
     assert login_ops() == ["!="]
+
+
+def test_wifi_disabled(user_client, user):
+    """Disabling a user's access deletes their password, and they're told why instead of being offered a new one."""
+    admin_client = type(user_client)()
+    admin_client.force_login(
+        User.objects.create_superuser("root"),
+        backend="django.contrib.auth.backends.ModelBackend",
+    )
+    passwords = RadCheck.objects.filter(attribute="NT-Password")
+    radius.set_password("bob@example.com", "pw")
+    user_client.post("/portal/password/")
+    assert passwords.count() == 2
+
+    save_in_admin(admin_client, user, wifi_disabled="on", wifi_disabled_message="Unpaid <bill>")
+    assert passwords.get().username == "bob@example.com"
+    assert login_ops() == ["!="]
+    for response in (user_client.get("/portal/"), user_client.post("/portal/password/", follow=True)):
+        assert "you cannot generate a new password" in response.text
+        assert "Unpaid &lt;bill&gt;" in response.text
+        assert '<button type="submit" class="btn btn-primary">Generate' not in response.text
+    assert passwords.count() == 1
+
+    # The message is optional, and saving the page again keeps the flag:
+    save_in_admin(admin_client, user, wifi_disabled_message="")
+    page = user_client.get("/portal/").text
+    assert "you cannot generate a new password" in page
+    assert "Unpaid" not in page
+
+    save_in_admin(admin_client, user, wifi_disabled="")
+    assert "cannot generate" not in user_client.get("/portal/").text
+    assert user_client.post("/portal/password/").status_code == 200
+    assert passwords.count() == 2
+
+
+def test_wifi_disabled_certificate(user_client, user, ca, settings):
+    """Disabled users can't get a certificate or an Apple profile, even by going straight to the URL."""
+    settings.WIFI_SSID = "Test"
+    settings.RADIUS_CA_CERT_FILE = settings.WIFI_CA_CERT_FILE
+    PortalUser.objects.filter(user=user).update(wifi_disabled=True)
+    page = user_client.get("/portal/").text
+    assert "you cannot generate a new password or certificate" in page
+    for path in ("/portal/certificate/", "/portal/apple-profile/"):
+        assert path not in page
+        assert user_client.get(path).url == "/portal/"
+    assert user_client.post("/portal/certificate/").url == "/portal/"
+    assert not IssuedCertificate.objects.exists()
+
+
+def test_wifi_disabled_before_terms(admin_client):
+    """A user can be disabled before accepting the terms, which doesn't accept them, and accepting keeps the flag."""
+    bob = User.objects.create_user("bob", "bob@example.com")
+    save_in_admin(admin_client, bob)
+    assert not PortalUser.objects.exists()
+    save_in_admin(admin_client, bob, wifi_disabled="on")
+    client = type(admin_client)()
+    client.force_login(bob, backend="social_core.backends.google.GoogleOAuth2")
+    assert client.get("/portal/").url == "/portal/terms/"
+    assert "cannot generate" in client.post("/portal/terms/", follow=True).text
+
+
+def test_wifi_disabled_portal_user_admin(admin_client, user):
+    """Setting the flag on the Portal users page deletes the password too."""
+    radius.set_password(EMAIL, "pw")
+    url = f"/admin/portal/portaluser/{user.portal_user.pk}/change/"
+    assert admin_client.post(url, {"user": user.pk, "wifi_disabled": "on"}).status_code == 302
+    assert not radius.has_password(EMAIL)
 
 
 def test_admin_mikrotik_group(admin_client, user, settings):

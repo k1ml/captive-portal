@@ -5,6 +5,12 @@
 {% block body_title %}Your Wi-Fi credentials{% endblock %}
 
 {% block content %}
+{% if portal_user.wifi_disabled %}
+<div class="alert alert-danger" role="alert">
+    <p>Your Wi-Fi access is disabled, and you cannot generate a new password{% if certificates_enabled %} or certificate{% endif %}.</p>
+    {{ portal_user.wifi_disabled_message|linebreaks }}
+</div>
+{% else %}
 <p>Use these credentials to connect to {{ WIFI_NETWORK_NAME }}. Your username is <strong>{{ username }}</strong>.</p>
 
 <h2 class="h4">Password</h2>
@@ -30,5 +36,6 @@
 <h2 class="h4 mt-4">Certificate</h2>
 <p>Instead of a password, you can install a certificate on your device.</p>
 <p><a class="btn btn-primary" href="{% url 'portal:certificate' %}">Get a certificate</a></p>
+{% endif %}
 {% endif %}
 {% endblock %}

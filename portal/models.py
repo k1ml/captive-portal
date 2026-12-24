@@ -5,11 +5,23 @@ from django.db import models
 
 
 class PortalUser(models.Model):
-    """Records which version of the terms and conditions a user has accepted."""
+    """Records which version of the terms and conditions a user has accepted, and whether they may use the Wi-Fi."""
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="portal_user")
-    datetime_accepted = models.DateTimeField("date/time accepted terms")
-    version_accepted = models.IntegerField("version of the terms accepted")
+    # These are empty if an administrator disabled the user's access before they accepted the terms:
+    datetime_accepted = models.DateTimeField("date/time accepted terms", null=True, blank=True)
+    version_accepted = models.IntegerField("version of the terms accepted", null=True, blank=True)
+    wifi_disabled = models.BooleanField(
+        "Wi-Fi access disabled",
+        default=False,
+        help_text="Delete this user's Wi-Fi password, and stop them getting a new password or certificate in the portal. "
+        "This doesn't revoke certificates that they already have. Clearing it doesn't restore the old password.",
+    )
+    wifi_disabled_message = models.TextField(
+        "message to user",
+        blank=True,
+        help_text="Shown to the user in the portal while their access is disabled, to explain why (optional).",
+    )
 
     def __str__(self):
         return str(self.user)

@@ -52,8 +52,13 @@ def check_password(username, password):
 def set_password(username, password):
     """Replace a user's Wi-Fi password, including any that were stored in another format (e.g. Cleartext-Password)."""
     with transaction.atomic(using="radius"):
-        RadCheck.objects.filter(username__iexact=username, attribute__endswith="-Password").delete()
+        delete_password(username)
         RadCheck.objects.create(username=username, attribute="NT-Password", op=":=", value=nt_hash(password))
+
+
+def delete_password(username):
+    """Delete a user's Wi-Fi password, including any that were stored in another format (e.g. Cleartext-Password)."""
+    RadCheck.objects.filter(username__iexact=username, attribute__endswith="-Password").delete()
 
 
 def is_login_enabled(username):
