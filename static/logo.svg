@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Wi-Fi portal">
+  <rect width="64" height="64" rx="12" fill="#fff"/>
+  <!-- Wi-Fi waves -->
+  <g fill="none" stroke-width="5" stroke-linecap="round">
+    <path d="M12.2 22.2a28 28 0 0 1 39.6 0" stroke="#77C23A"/>
+    <path d="M18.6 28.6a19 19 0 0 1 26.8 0" stroke="#4C9A1E"/>
+  </g>
+  <!-- Padlock -->
+  <path d="M27 39v-3.5a5 5 0 0 1 10 0V39" fill="none" stroke="#2B5F0F" stroke-width="3.5"/>
+  <rect x="22" y="38" width="20" height="15" rx="3" fill="#2B5F0F"/>
+  <path d="M32 43v4.5" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+</svg>

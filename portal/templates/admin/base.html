@@ -1,0 +1,68 @@
+{% extends "portal/base.html" %}
+{% comment %}
+Replaces Django's own admin/base.html, so that the admin system has the same navbar and theme as the portal. Django's
+admin templates all extend this one, so it must have the same blocks and element IDs, except for the header (which is
+replaced by the navbar) and dark mode (which the portal doesn't have). Compare it with the original when upgrading Django.
+{% endcomment %}
+{% load i18n static %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="{% block stylesheet %}{% static 'admin/css/base.css' %}{% endblock %}">
+{% if not is_popup and is_nav_sidebar_enabled %}
+<link rel="stylesheet" href="{% static 'admin/css/nav_sidebar.css' %}">
+<script src="{% static 'admin/js/nav_sidebar.js' %}" defer></script>
+{% endif %}
+{% block extrastyle %}{% endblock %}
+{% block extrahead %}{% endblock %}
+{% block responsive %}<link rel="stylesheet" href="{% static 'admin/css/responsive.css' %}">{% endblock %}
+<link rel="stylesheet" href="{% static 'admin-theme.css' %}">
+{% block blockbots %}<meta name="robots" content="NONE,NOARCHIVE">{% endblock %}
+{% endblock %}
+
+{% block body_attributes %}class="{% if is_popup %}popup {% endif %}{% block bodyclass %}{% endblock %}" data-admin-utc-offset="{% now 'Z' %}"{% endblock %}
+
+{% block navbar %}{% if not is_popup %}{{ block.super }}{% endif %}{% endblock %}
+
+{% block user_links %}
+{% if has_permission and user.has_usable_password %}
+<a class="btn btn-outline-success me-2" href="{% url 'admin:password_change' %}">{% translate 'Change password' %}</a>
+{% endif %}
+{% endblock %}
+
+{% block page %}
+<div id="container" class="container-sm">
+    {% if not is_popup %}
+    {% block nav-breadcrumbs %}
+    <nav aria-label="{% translate 'Breadcrumbs' %}">
+        {% block breadcrumbs %}
+        <div class="breadcrumbs">
+            <a href="{% url 'admin:index' %}">{% translate 'Home' %}</a>
+            {% if title %} &rsaquo; {{ title }}{% endif %}
+        </div>
+        {% endblock %}
+    </nav>
+    {% endblock %}
+    {% endif %}
+
+    <div class="main" id="main">
+        {% if not is_popup and is_nav_sidebar_enabled %}
+        {% block nav-sidebar %}{% include "admin/nav_sidebar.html" %}{% endblock %}
+        {% endif %}
+        <main id="content-start" class="content" tabindex="-1">
+            {% block messages %}{% include "portal/messages.html" %}{% endblock %}
+            <div id="content" class="{% block coltype %}colM{% endblock %}">
+                {% block pretitle %}{% endblock %}
+                {% block content_title %}{% if title %}<h1>{{ title }}</h1>{% endif %}{% endblock %}
+                {% block content_subtitle %}{% if subtitle %}<h2>{{ subtitle }}</h2>{% endif %}{% endblock %}
+                {% block content %}
+                {% block object-tools %}{% endblock %}
+                {{ content }}
+                {% endblock %}
+                {% block sidebar %}{% endblock %}
+                <br class="clear">
+            </div>
+        </main>
+    </div>
+    <footer id="footer">{% block footer %}{% endblock %}</footer>
+</div>
+{% endblock %}

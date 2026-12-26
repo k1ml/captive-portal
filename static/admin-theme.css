@@ -1,0 +1,168 @@
+/* Makes the Django Admin system look like the rest of the portal. Loaded after Bootstrap, style.css and Django's CSS. */
+
+:root {
+    /* The navbar's green, with dark text because white isn't readable on it: */
+    --primary: #77C23A;
+    --secondary: #77C23A;
+    --accent: #212529;
+    --primary-fg: #212529;
+    --header-bg: #77C23A;
+    --header-color: #212529;
+    --header-link-color: #212529;
+
+    --breadcrumbs-bg: transparent;
+    --breadcrumbs-fg: var(--bs-secondary-color);
+    --breadcrumbs-link-fg: var(--bs-link-color);
+
+    --body-fg: var(--bs-body-color);
+    --body-bg: var(--bs-body-bg);
+    --link-fg: var(--bs-link-color);
+    --link-hover-color: var(--bs-link-hover-color);
+    --link-selected-fg: var(--bs-body-color);
+    --selected-row: #e4f3d8;
+
+    /* The same as Bootstrap's btn-primary, btn-secondary and btn-danger: */
+    --button-bg: #0d6efd;
+    --button-hover-bg: #0b5ed7;
+    --default-button-bg: #0d6efd;
+    --default-button-hover-bg: #0b5ed7;
+    --close-button-bg: #6c757d;
+    --close-button-hover-bg: #5c636a;
+    --delete-button-bg: #dc3545;
+    --delete-button-hover-bg: #bb2d3b;
+
+    --font-family-primary: var(--bs-font-sans-serif);
+    --font-family-monospace: var(--bs-font-monospace);
+}
+
+/* Undo the effects of Django's CSS on the navbar: */
+.navbar {
+    position: relative;
+    z-index: 30; /* so that its shadow is on top of the sidebar */
+    flex-shrink: 0;
+    font-size: 1rem;
+    line-height: 1.5;
+}
+
+.navbar a {
+    text-decoration: none !important;
+}
+
+.navbar li {
+    font-size: inherit;
+    line-height: inherit;
+    list-style: none;
+    padding: 0;
+}
+
+.navbar ul {
+    margin-top: 0;
+}
+
+.navbar a.nav-link {
+    color: var(--bs-nav-link-color);
+}
+
+.navbar a.nav-link:hover,
+.navbar a.nav-link:focus {
+    color: var(--bs-navbar-hover-color);
+}
+
+.navbar a.nav-link.active {
+    color: var(--bs-navbar-active-color);
+}
+
+.navbar a.btn {
+    color: var(--bs-btn-color);
+}
+
+.navbar a.btn:hover {
+    color: var(--bs-btn-hover-color);
+}
+
+/* Layout: */
+#container {
+    height: auto;
+    min-width: 0;
+    padding: 0.75rem calc(var(--bs-gutter-x) * 0.5); /* the same as Bootstrap's, to line up with the navbar */
+}
+
+#content {
+    padding: 1rem 0 1rem 1.5rem;
+}
+
+/* Without the sidebar: */
+.dashboard #content,
+.popup #content,
+.login #content {
+    padding-left: 0;
+}
+
+@media (max-width: 767px) {
+    #content {
+        padding-left: 0;
+        padding-right: 0;
+    }
+}
+
+.content > .alert {
+    margin: 1rem 0 0 1.5rem;
+    width: auto;
+}
+
+div.breadcrumbs {
+    padding-left: 0;
+    padding-right: 0;
+}
+
+/* The login page is an ordinary page like the portal's, not a box in the middle: */
+.login {
+    background: var(--body-bg);
+}
+
+.login #container {
+    border: 0;
+    border-radius: 0;
+    margin: 0 auto;
+    overflow: visible;
+    width: 100%;
+}
+
+.login #content-main {
+    float: none;
+    max-width: 30rem;
+}
+
+.login .submit-row {
+    padding: 1em 0;
+    text-align: left;
+}
+
+/* Headings like the portal's: */
+#content > h1 {
+    font-size: calc(1.375rem + 1.5vw);
+    font-weight: 500;
+    line-height: 1.2;
+    margin: 0 0 0.5em;
+}
+
+@media (min-width: 1200px) {
+    #content > h1 {
+        font-size: 2.5rem;
+    }
+}
+
+/* Undo the effects of Bootstrap on the admin system: */
+caption {
+    caption-side: top;
+}
+
+/* Django's sizes assume that this has the browser's default value. :where() lets Django's own rules override it: */
+:where(#container *) {
+    box-sizing: revert;
+}
+
+/* Bootstrap hides anything with this class, but Django uses it for sections that can be expanded: */
+fieldset.collapse:not(.show) {
+    display: block;
+}

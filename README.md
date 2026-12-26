@@ -113,10 +113,12 @@ The Docker container gets these environment variables from `.env`. If you're not
 | `RADIUS_DB_ENGINE`, `RADIUS_DB_NAME`, `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_HOST`, `RADIUS_DB_PORT` | The FreeRADIUS database. The engine is a Django one, such as `django.db.backends.postgresql` or `django.db.backends.mysql`. Their drivers are in the Docker image, or run `pdm install -G production`. The default is SQLite, in `radius.sqlite3`. |
 | `MIKROTIK_GROUPS` | Comma-separated MikroTik user groups that administrators can choose from. The default is `read,write,full`, which are built in to RouterOS. |
 | `RADIUS_RESTART_COMMAND` | Command to run after changing RADIUS clients in the admin system, to restart FreeRADIUS. Not run by a shell. If empty, you need to restart it yourself. See [below](#restarting-freeradius-automatically). |
+| `WEBSITE_URL` | Your organisation's website, for the "Website" link in the navbar. If empty, the link is hidden. |
+| `LOGO_FILE` | The logo in the navbar: the name of an image file in the `static` directory. It's copied into the Docker image, so rebuild it (`docker compose up -d --build`) after adding or changing the file. The default is `logo.svg`. |
 | `WIFI_NETWORK_NAME` | What to call the network in the user interface. |
 | `WIFI_SSID` | The exact SSID that the network broadcasts. If set, users get a QR code for joining it when they generate a password. Only some Android phones support these codes for 802.1X networks. |
 | `RADIUS_CA_CERT_FILE` | PEM file for the CA that signed the RADIUS server's own certificate. If this and `WIFI_SSID` are set, users can download a configuration profile for iPhone, iPad and Mac. It doesn't contain their password. |
-| `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential if the CA is a public one. |
+| `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential for security if the CA (above) is a public one. |
 | `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
 
 The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck`, `radreply` and `nas` tables. The app never changes the schema.

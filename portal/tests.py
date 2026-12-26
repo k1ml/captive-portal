@@ -5,6 +5,7 @@ import re
 import shlex
 import sys
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -14,7 +15,9 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from django.conf import settings
+from django.contrib import admin
 from django.contrib.auth.models import Permission, User
+from django.contrib.staticfiles import finders
 from django.utils import timezone
 from social_core.backends.google import GoogleOAuth2
 from social_core.exceptions import AuthException, AuthForbidden
@@ -470,13 +473,48 @@ def test_admin_password_help_text(admin_client, password):
     assert "It does not change their password to login to the network (RADIUS)" in page
 
 
-def test_admin_portal_link(admin_client):
-    """The admin header links back to the portal, instead of Django's "View site" link."""
-    for url in ["/admin/", "/admin/auth/user/"]:
-        page = admin_client.get(url).text
-        assert '<a href="/portal/">Return to portal</a>' in page
-        assert "View site" not in page
-        assert "Log out" in page
+def test_admin_theme(admin_client):
+    """The admin has the same navbar as the portal, including the link back to it, instead of Django's header."""
+    pages = [admin_client.get(url).text for url in ("/admin/", "/admin/auth/user/", "/admin/auth/user/add/")]
+    for page in [*pages, type(admin_client)().get("/admin/login/").text]:
+        assert '<nav class="navbar' in page
+        assert 'href="/portal/">Profile</a>' in page
+        assert "admin-theme.css" in page
+        assert 'id="header"' not in page
+    for page in pages:
+        assert "Change password" in page
+        assert "Logout" in page
+    # The navbar would be out of place in a popup window:
+    assert '<nav class="navbar' not in admin_client.get("/admin/auth/group/add/?_popup=1").text
+
+
+@pytest.mark.parametrize("url", ["", "https://www.example.org/"])
+def test_website_link(admin_client, settings, url):
+    """The navbar links to the organisation's website only if it's configured."""
+    settings.WEBSITE_URL = url
+    for page in (type(admin_client)().get("/portal/login/").text, admin_client.get("/admin/").text):
+        assert ">Profile</a>" in page
+        assert (">Website</a>" in page) == bool(url)
+        assert f'href="{url}">Website</a>' in page or not url
+
+
+def test_logo(admin_client, settings):
+    """The navbar shows the configured logo, and the default one exists."""
+    assert finders.find(settings.LOGO_FILE)
+    settings.LOGO_FILE = "my logo.png"
+    for page in (type(admin_client)().get("/portal/login/").text, admin_client.get("/admin/").text):
+        assert '<img src="/static/my%20logo.png"' in page
+
+
+def test_admin_template_blocks():
+    """Our admin/base.html has all the blocks of Django's one, except for those that we deliberately leave out."""
+    header = {"header", "branding", "usertools", "welcome-msg", "userlinks", "nav-global"}
+    omitted = header | {"dark-mode-vars", "stylesheet_rtl"}
+    theirs = Path(admin.__file__).parent / "templates/admin/base.html"
+    ours = Path(__file__).parent / "templates/admin/base.html"
+    blocks = [set(re.findall(r"{% block ([\w-]+)", path.read_text())) for path in (theirs, ours)]
+    # The last two are in portal/base.html instead:
+    assert blocks[0] - blocks[1] == omitted | {"title", "extrabody"}
 
 
 def test_admin_view_only(client, user):

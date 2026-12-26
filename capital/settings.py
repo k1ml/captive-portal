@@ -192,6 +192,12 @@ LOGIN_URL = "/portal/login/"
 LOGIN_REDIRECT_URL = "/portal/"
 LOGOUT_REDIRECT_URL = LOGIN_URL
 
+# Your organisation's website, for the link in the navbar. If empty, there's no link:
+WEBSITE_URL = os.environ.get("WEBSITE_URL", "").strip()
+
+# The logo in the navbar, which is the name of a file in the static directory:
+LOGO_FILE = os.environ.get("LOGO_FILE", "").strip() or "logo.svg"
+
 WIFI_NETWORK_NAME = os.environ.get("WIFI_NETWORK_NAME", "My Wi-Fi Network")
 
 # The exact SSID that the network broadcasts. If not configured, then users are not offered a QR code to join it:
