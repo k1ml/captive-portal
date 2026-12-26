@@ -14,3 +14,9 @@ h2.h3 {
     background-color: #77C23A;
     filter: drop-shadow(0 0 8px #000);
 }
+
+.navbar .nav-link.active {
+    background: linear-gradient(#6a2, #8d5, #6a2);
+    border: 1px solid #6a2;
+    border-radius: 6px;
+}

@@ -32,10 +32,14 @@
                     </li>
                     {% endif %}
                     <li class="nav-item">
-                        <a class="nav-link active" href="/portal/">Profile</a>
+                        {% url 'portal:home' as portal_url %}
+                        <a class="nav-link {% if request.path == portal_url %}active{% endif %}"
+                            href="{{ portal_url }}">Profile</a>
                     </li>
                     <li class="nav-item">
-                        <a class="nav-link active" href="/admin/">Admin</a>
+                        {% url 'admin:index' as admin_url %}
+                        <a class="nav-link {% if request.path == admin_url %}active{% endif %}"
+                            href="{{ admin_url }}">Admin</a>
                     </li>
                     <!--
                         <li class="nav-item dropdown">
