@@ -76,3 +76,11 @@ select = [
 [tool.ruff.lint.pydocstyle]
 # https://docs.astral.sh/ruff/faq/#does-ruff-support-numpy-or-google-style-docstrings
 convention = "google"
+
+[tool.pdm.scripts]
+server.env_file = ".env"
+server.cmd = "manage.py runserver"
+server.env = {DJANGO_DEBUG = "True", DJANGO_SECRET_KEY = "secret"}
+manage.env_file = ".env"
+manage.cmd = "manage.py"
+manage.env = {DJANGO_DEBUG = "True", DJANGO_SECRET_KEY = "secret"}

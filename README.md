@@ -20,6 +20,9 @@ To get started with development:
 * [Install PDM](https://pdm-project.org/en/latest/#installation) for your OS.
 * git clone https://github.com/marmaladelane/captive-portal
 * cd captive-portal
+* To install the MySQL client library on a Mac:
+  * brew install mysql-client
+  * PKG_CONFIG_PATH="$(brew --prefix mysql-client)/lib/pkgconfig" pdm install --frozen-lockfile -G dev -G production
 * pdm install -G dev
 * export DJANGO_SECRET_KEY=dev DJANGO_DEBUG=true
 * pdm run pytest
@@ -100,7 +103,7 @@ docker compose cp portal:/data/backup.sqlite3 .
 
 ## Configuration
 
-The Docker container gets these environment variables from `.env`. If you're not using Docker, set them yourself:
+The Docker container gets these environment variables from `.env`, and so do `pdm run server` (the development server) and `pdm run manage` (for example `pdm run manage migrate`). These two always enable `DJANGO_DEBUG`. Otherwise, such as with `pdm run manage.py`, set them yourself:
 
 | Variable | Purpose |
 | --- | --- |
