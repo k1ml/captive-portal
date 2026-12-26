@@ -18,12 +18,13 @@ from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth.models import Permission, User
 from django.contrib.staticfiles import finders
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.utils import timezone
 from social_core.backends.google import GoogleOAuth2
 from social_core.exceptions import AuthException, AuthForbidden
 from social_django.utils import load_strategy
 
-from portal import qr, radius
+from portal import certificates, eapol, qr, radius
 from portal.models import IssuedCertificate, Nas, PortalUser, RadCheck, RadReply
 
 pytestmark = pytest.mark.django_db(databases=["default", "radius"])
@@ -103,7 +104,7 @@ def test_root_redirects_to_portal(client):
     assert response.url == "/portal/"
 
 
-@pytest.mark.parametrize("path", ["", "terms/", "password/", "certificate/", "apple-profile/"])
+@pytest.mark.parametrize("path", ["", "terms/", "password/", "certificate/", "apple-profile/", "test/"])
 def test_login_required(client, path):
     """Anonymous users are sent to the login page."""
     for response in (client.get(f"/portal/{path}"), client.post(f"/portal/{path}")):
@@ -589,7 +590,7 @@ def test_portal_after_admin_login(client, staff):
     login = {"username": EMAIL, "password": "django-pw", "next": "/admin/"}
     assert client.post("/admin/login/", login).url == "/admin/"
     old_hash = RadCheck.objects.get(attribute="NT-Password").value
-    for path in ["", "terms/", "password/", "certificate/", "apple-profile/"]:
+    for path in ["", "terms/", "password/", "certificate/", "apple-profile/", "test/"]:
         for response in (client.get(f"/portal/{path}"), client.post(f"/portal/{path}")):
             assert response.status_code == 302
             assert response.url.startswith("/portal/login/")
@@ -753,3 +754,152 @@ def test_restart_failure(settings, monkeypatch, caplog, command):
     assert not radius.restart_server()
     assert "RADIUS_RESTART_COMMAND" in caplog.text
     assert ("oops" in caplog.text) == ("oops" in command)
+
+
+@pytest.fixture
+def eapol_test(settings, tmp_path, monkeypatch):
+    """Configure a RADIUS server, and replace eapol_test with a script that saves its input and returns a function."""
+    settings.RADIUS_HOST = "127.0.0.1"
+    settings.RADIUS_SECRET = "s3cret pass"
+    settings.RADIUS_CA_CERT_FILE = None
+
+    def install(status=0, output=""):
+        script = tmp_path / "eapol_test"
+        script.write_text(
+            f"#!{sys.executable}\n"
+            "import pathlib, re, sys\n"
+            f"tmp = pathlib.Path({str(tmp_path)!r})\n"
+            "config = pathlib.Path(sys.argv[1].removeprefix('-c')).read_text()\n"
+            "(tmp / 'config').write_text(config)\n"
+            "(tmp / 'args').write_text('\\n'.join(sys.argv[2:]))\n"
+            "if key := re.search('private_key=(.*)', config):\n"
+            "    (tmp / 'p12').write_bytes(pathlib.Path(bytes.fromhex(key[1]).decode()).read_bytes())\n"
+            f"print({output!r})\n"
+            f"sys.exit({status})\n",
+        )
+        script.chmod(0o755)
+        return tmp_path
+
+    monkeypatch.setenv("PATH", str(tmp_path))
+    install()
+    return install
+
+
+REJECTED = "RADIUS message: code=3 (Access-Reject) identifier=9 length=44"
+
+
+def test_test_password(user_client, eapol_test):
+    """The user's password is tested as their own username, and can't inject other settings."""
+    tmp_path = eapol_test()
+    password = 'x"\n}\nidentity="bob"'
+    response = user_client.post("/portal/test/", {"method": "password", "password": password, "username": "bob"})
+    assert "It works!" in response.text
+    assert password not in response.text
+    config = (tmp_path / "config").read_text()
+    assert f"identity={EMAIL.encode().hex()}\n" in config
+    assert f"password={password.encode().hex()}\n" in config
+    assert "bob" not in config
+    assert (tmp_path / "args").read_text().split("\n")[:3] == ["-a127.0.0.1", "-p1812", "-ss3cret pass"]
+
+
+@pytest.mark.parametrize(
+    ("output", "message"),
+    [
+        (REJECTED, "refused your login"),
+        ("CTRL-EVENT-EAP-TLS-CERT-ERROR reason=10 err='Domain mismatch'\n" + REJECTED, "own certificate is wrong"),
+        ("EAPOL test timed out", "respond"),
+        ("secret stuff", "run properly"),
+    ],
+)
+def test_test_failures(user_client, eapol_test, caplog, output, message):
+    """The user is told what kind of failure it was, but the output is not shown or logged as it contains passwords."""
+    eapol_test(252, "password: hunter2\n" + output)
+    response = user_client.post("/portal/test/", {"method": "password", "password": "hunter2"})
+    assert message in response.text
+    assert "hunter2" not in response.text + caplog.text
+    assert "secret stuff" not in response.text + caplog.text
+
+
+def test_test_password_rejected(user_client, eapol_test):
+    """The user is told why their password was probably rejected."""
+    eapol_test(252, REJECTED)
+    data = {"method": "password", "password": "right"}
+    assert "have a Wi-Fi password yet" in user_client.post("/portal/test/", data).text
+    radius.set_password(EMAIL, "right")
+    assert "Your password is right" in user_client.post("/portal/test/", data).text
+    assert "your current Wi-Fi password" in user_client.post("/portal/test/", {**data, "password": "wrong"}).text
+
+
+def test_test_tool_missing(user_client, eapol_test, caplog):
+    """If eapol_test isn't installed, the user gets an error message and the log says why."""
+    (eapol_test() / "eapol_test").unlink()
+    response = user_client.post("/portal/test/", {"method": "password", "password": "x"})
+    assert "run properly" in response.text
+    assert "No such file or directory: 'eapol_test'" in caplog.text
+
+
+def test_test_certificate(user_client, user, eapol_test, ca):
+    """The user can upload a certificate from the portal and test it."""
+
+    def post(bundle, passphrase="phrase"):
+        file = SimpleUploadedFile("wifi.p12", bundle)
+        return user_client.post("/portal/test/", {"method": "certificate", "bundle": file, "passphrase": passphrase})
+
+    tmp_path = eapol_test()
+    bundle = certificates.issue_certificate(user, EMAIL, "phrase")
+    assert "open this file" in post(bundle, "wrong").text
+    assert "open this file" in post(b"junk").text
+    assert "too big" in post(b"x" * 100_001).text
+    assert not (tmp_path / "config").exists()
+
+    assert "It works!" in post(bundle).text
+    assert (tmp_path / "p12").read_bytes() == bundle
+    config = (tmp_path / "config").read_text()
+    assert f"private_key_passwd={b'phrase'.hex()}\n" in config
+    assert not Path(bytes.fromhex(re.search("private_key=(.*)", config)[1]).decode()).exists()
+
+    eapol_test(252, REJECTED)
+    assert "revoked" in post(bundle).text
+    assert (
+        "for bob@example.com, not for you"
+        in post(
+            certificates.issue_certificate(user, "bob@example.com", "phrase"),
+        ).text
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        ([], None),
+        (["a.example.com", "b.example.com"], ("domain_match", "a.example.com;b.example.com")),
+        (["*.example.com", "b.example.org"], ("domain_suffix_match", "example.com;b.example.org")),
+    ],
+)
+def test_test_server_certificate(eapol_test, ca, settings, names, expected):
+    """The server's certificate is checked if we know its CA."""
+    settings.RADIUS_CA_CERT_FILE = settings.WIFI_CA_CERT_FILE
+    settings.RADIUS_SERVER_NAMES = names
+    assert eapol.test_password(EMAIL, "x") == eapol.Result.ACCEPTED
+    config = (eapol_test() / "config").read_text()
+    assert "ca_cert=" in config
+    if expected:
+        assert f"{expected[0]}={expected[1].encode().hex()}\n" in config
+    else:
+        assert "domain" not in config
+
+
+def test_test_page_access(user_client, client, user, eapol_test, settings):
+    """The page is only for enabled users, and only if the RADIUS server is configured."""
+    response = user_client.get("/portal/test/")
+    assert response.status_code == 200
+    assert 'href="/portal/test/"' in response.text
+    assert "Test certificate" not in response.text  # because they aren't configured
+
+    PortalUser.objects.filter(user=user).update(wifi_disabled=True)
+    assert user_client.get("/portal/test/").url == "/portal/"
+    PortalUser.objects.filter(user=user).update(wifi_disabled=False)
+
+    settings.RADIUS_HOST = ""
+    assert user_client.get("/portal/test/").status_code == 404
+    assert "/portal/test/" not in user_client.get("/portal/").text

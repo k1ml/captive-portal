@@ -212,6 +212,12 @@ RADIUS_CA_CERT_FILE = os.environ.get("RADIUS_CA_CERT_FILE")
 # essential if it's a public CA:
 RADIUS_SERVER_NAMES = env_list("RADIUS_SERVER_NAMES")
 
+# The RADIUS server itself, so that users can test their credentials against it. It must accept requests from this app
+# as a RADIUS client with this shared secret. If the host or secret is not configured, then there's no test page:
+RADIUS_HOST = os.environ.get("RADIUS_HOST", "").strip()
+RADIUS_PORT = int(os.environ.get("RADIUS_PORT", "").strip() or 1812)
+RADIUS_SECRET = os.environ.get("RADIUS_SECRET", "")
+
 # The user groups on MikroTik devices that administrators can choose from. The defaults below are the RouterOS built-in
 # groups:
 MIKROTIK_GROUPS = env_list("MIKROTIK_GROUPS", "read,write,full")

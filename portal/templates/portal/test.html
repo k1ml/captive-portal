@@ -1,0 +1,39 @@
+{% extends "portal/base.html" %}
+
+{% block head_subtitle %}Test{% endblock %}
+
+{% block body_title %}Test your credentials{% endblock %}
+
+{% block content %}
+<p>Check that you can log in to {{ WIFI_NETWORK_NAME }} as <strong>{{ username }}</strong>. This asks the same server that
+    checks your devices when they connect. It can take a few seconds.</p>
+
+{% if result %}
+<div class="alert alert-{{ level }}" role="alert">
+    <strong>{{ result }}</strong> {{ detail }}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block container %}
+<div class="row">
+    <div class="col-md-6 mb-4">
+        <h2 class="h4">Password</h2>
+        <form method="post">
+            {% csrf_token %}
+            {% include "portal/form_fields.html" with form=password_form %}
+            <button type="submit" name="method" value="password" class="btn btn-primary">Test password</button>
+        </form>
+    </div>
+    {% if certificate_form %}
+    <div class="col-md-6 mb-4">
+        <h2 class="h4">Certificate</h2>
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            {% include "portal/form_fields.html" with form=certificate_form %}
+            <button type="submit" name="method" value="certificate" class="btn btn-primary">Test certificate</button>
+        </form>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

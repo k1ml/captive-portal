@@ -15,4 +15,5 @@ urlpatterns = [
     path("password/", views.password, name="password"),
     path("apple-profile/", views.apple_profile, name="apple_profile"),
     path("certificate/", views.certificate, name="certificate"),
+    path("test/", views.test, name="test"),
 ]

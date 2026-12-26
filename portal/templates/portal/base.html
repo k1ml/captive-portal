@@ -36,6 +36,13 @@
                         <a class="nav-link {% if request.path == portal_url %}active{% endif %}"
                             href="{{ portal_url }}">Profile</a>
                     </li>
+                    {% if TEST_PAGE_ENABLED %}
+                    <li class="nav-item">
+                        {% url 'portal:test' as test_url %}
+                        <a class="nav-link {% if request.path == test_url %}active{% endif %}"
+                            href="{{ test_url }}">Test</a>
+                    </li>
+                    {% endif %}
                     <li class="nav-item">
                         {% url 'admin:index' as admin_url %}
                         <a class="nav-link {% if request.path == admin_url %}active{% endif %}"

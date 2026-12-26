@@ -114,6 +114,7 @@ The Docker container gets these environment variables from `.env`, and so do `pd
 | `GOOGLE_OAUTH2_KEY`, `GOOGLE_OAUTH2_SECRET` | Google OAuth client. Its redirect URI is `https://<host>/social/complete/google-oauth2/`. |
 | `GOOGLE_OAUTH2_ALLOWED_DOMAINS`, `GOOGLE_OAUTH2_ALLOWED_EMAILS` | Comma-separated lists of who may log in with Google. **If both are empty, anyone with a Google account can get Wi-Fi credentials.** |
 | `RADIUS_DB_ENGINE`, `RADIUS_DB_NAME`, `RADIUS_DB_USER`, `RADIUS_DB_PASSWORD`, `RADIUS_DB_HOST`, `RADIUS_DB_PORT` | The FreeRADIUS database. The engine is a Django one, such as `django.db.backends.postgresql` or `django.db.backends.mysql`. Their drivers are in the Docker image, or run `pdm install -G production`. The default is SQLite, in `radius.sqlite3`. |
+| `RADIUS_HOST`, `RADIUS_PORT`, `RADIUS_SECRET` | The RADIUS server itself, and the portal's shared secret. If the host and secret are set, users get a page for testing their credentials. The default port is 1812. See [below](#testing-credentials). |
 | `MIKROTIK_GROUPS` | Comma-separated MikroTik user groups that administrators can choose from. The default is `read,write,full`, which are built in to RouterOS. |
 | `RADIUS_RESTART_COMMAND` | Command to run after changing RADIUS clients in the admin system, to restart FreeRADIUS. Not run by a shell. If empty, you need to restart it yourself. See [below](#restarting-freeradius-automatically). |
 | `WEBSITE_URL` | Your organisation's website, for the "Website" link in the navbar. If empty, the link is hidden. |
@@ -140,6 +141,42 @@ The database user `RADIUS_DB_USER` needs to be able to select, insert, update an
   certificates, and uncomment `check_cert_cn = %{User-Name}` so that users can't claim to be someone else.
 * To manage RADIUS clients (access points, switches etc.) in the admin system, set `read_clients = yes` in
   `mods-available/sql`, so that FreeRADIUS loads them from the `nas` table as well as `clients.conf`.
+
+## Testing credentials
+
+The "Test" page lets users check that their own Wi-Fi password (PEAP/MSCHAPv2) or certificate (EAP-TLS) works, by logging in to the real RADIUS server as an access point would. To enable it:
+
+1. Register the portal as a RADIUS client on the server, with its own shared secret, either in `clients.conf` or in the [admin system](#radius-clients-nas-devices). Its address is the one that the server sees requests from, which is normally the Docker host's. Restart FreeRADIUS afterwards.
+2. Set `RADIUS_HOST` and `RADIUS_SECRET` in `.env`, then run `docker compose up -d --build`.
+
+If `RADIUS_CA_CERT_FILE` is set, the test also checks the server's certificate, and that its name is in `RADIUS_SERVER_NAMES` if that's set. Without it, a test can succeed even if devices would refuse to trust the server.
+
+If the page says that the server didn't respond, check that the firewall allows UDP to that port, that the portal's address is registered as a client, and that the secret is right. FreeRADIUS ignores requests from unknown clients or with the wrong secret. For other problems, the reason is in the portal's log.
+
+The tests use `eapol_test`, which is in the Docker image. For development, it needs to be in your `PATH`. On Debian and Ubuntu, install the `eapoltest` package. Homebrew doesn't have it, so on a Mac you need to build it from source:
+
+```bash
+brew install openssl@3
+curl -O https://w1.fi/releases/wpa_supplicant-2.11.tar.gz
+tar xzf wpa_supplicant-2.11.tar.gz
+cd wpa_supplicant-2.11/wpa_supplicant
+cat > .config <<EOF
+CFLAGS += -I$(brew --prefix openssl@3)/include
+LIBS += -L$(brew --prefix openssl@3)/lib
+LIBS_p += -L$(brew --prefix openssl@3)/lib
+CONFIG_IEEE8021X_EAPOL=y
+CONFIG_EAP_MSCHAPV2=y
+CONFIG_EAP_TLS=y
+CONFIG_EAP_PEAP=y
+CONFIG_PKCS12=y
+CONFIG_L2_PACKET=none
+EOF
+sed -i '' 's/-lrt//' Makefile
+make eapol_test
+cp eapol_test "$(brew --prefix)/bin/"
+```
+
+`eapol_test` can only be given the shared secret on its command line, so other users of the same computer could see it while a test is running. Don't reuse another device's secret.
 
 ## Shared RADIUS database
 

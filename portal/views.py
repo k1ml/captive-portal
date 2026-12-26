@@ -2,6 +2,7 @@
 
 from functools import wraps
 
+from cryptography.x509.oid import NameOID
 from django.conf import settings
 from django.contrib.auth import BACKEND_SESSION_KEY, update_session_auth_hash
 from django.contrib.auth.models import AnonymousUser
@@ -11,11 +12,12 @@ from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters
 from social_django.views import complete
 
-from portal import apple, certificates, qr, radius
+from portal import apple, certificates, eapol, qr, radius
 from portal.backends import DJANGO_BACKEND
-from portal.forms import LoginForm
+from portal.forms import CertificateTestForm, LoginForm, PasswordTestForm
 from portal.models import PortalUser
 
 
@@ -181,3 +183,79 @@ def certificate(request):
 
     context = {"username": username, "passphrase": passphrase, "valid_days": settings.WIFI_CERT_VALID_DAYS}
     return render(request, "portal/certificate.html", context)
+
+
+# What to tell the user about each result of a test, and the colour to show it in:
+TEST_RESULTS = {
+    eapol.Result.ACCEPTED: ("success", "It works!", "The server accepted your login."),
+    eapol.Result.REJECTED: ("danger", "The server refused your login.", ""),
+    eapol.Result.UNTRUSTED_SERVER: (
+        "danger",
+        "The server's own certificate is wrong.",
+        "This isn't a problem with your credentials, but your devices might refuse to connect. Please tell an "
+        "administrator.",
+    ),
+    eapol.Result.NO_RESPONSE: (
+        "warning",
+        "The server didn't respond.",
+        "This isn't a problem with your credentials. Please try again later, or tell an administrator.",
+    ),
+    eapol.Result.ERROR: (
+        "warning",
+        "The test didn't run properly.",
+        "This isn't a problem with your credentials. Please tell an administrator.",
+    ),
+}
+
+
+def explain_password_rejection(username, password):
+    """Suggest why the server refused a password."""
+    if not radius.has_password(username):
+        return "You don't have a Wi-Fi password yet. You can generate one on your profile page."
+    if not radius.check_password(username, password):
+        return "That isn't your current Wi-Fi password. You can generate a new one on your profile page."
+    return "Your password is right, so something else is wrong. Please tell an administrator."
+
+
+def explain_certificate_rejection(username, cert):
+    """Suggest why the server refused a certificate."""
+    if cert.not_valid_after_utc < timezone.now():
+        return f"Your certificate expired on {cert.not_valid_after_utc:%d %B %Y}. You need to get a new one."
+    names = [name.value for name in cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)]
+    if username not in names:
+        return f"This certificate is for {', '.join(names) or 'an unknown user'}, not for you."
+    return "It might have been revoked, or issued by a different authority. Try getting a new one."
+
+
+@sensitive_post_parameters("password", "passphrase")
+@never_cache
+@wifi_access_required
+def test(request):
+    """Let the user test their own password or certificate against the real RADIUS server."""
+    if not eapol.is_configured():
+        raise Http404("The RADIUS server is not configured")
+
+    username = radius.radius_username(request.user)
+    method = request.POST.get("method")
+    password_form = PasswordTestForm(request.POST if method == "password" else None)
+    certificate_form = None
+    if certificates.is_configured():
+        is_submitted = method == "certificate"
+        certificate_form = CertificateTestForm(*((request.POST, request.FILES) if is_submitted else ()))
+
+    context = {"username": username, "password_form": password_form, "certificate_form": certificate_form}
+    result = explanation = None
+    if password_form.is_valid():
+        password = password_form.cleaned_data["password"]
+        result = eapol.test_password(username, password)
+        if result == eapol.Result.REJECTED:
+            explanation = explain_password_rejection(username, password)
+    elif certificate_form and certificate_form.is_valid():
+        data = certificate_form.cleaned_data
+        result = eapol.test_certificate(username, data["bundle"], data["passphrase"])
+        if result == eapol.Result.REJECTED:
+            explanation = explain_certificate_rejection(username, data["certificate"])
+    if result:
+        level, title, detail = TEST_RESULTS[result]
+        context |= {"level": level, "result": title, "detail": explanation or detail}
+    return render(request, "portal/test.html", context)
