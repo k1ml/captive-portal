@@ -3,6 +3,5 @@ db.sqlite3
 __pycache__/
 radius.sqlite3
 .env
-/ca/
 /ssh/
 /staticfiles/
