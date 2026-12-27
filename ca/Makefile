@@ -34,7 +34,7 @@ all: index.txt serial ca server client
 client: client.pem
 
 .PHONY: ca
-ca: ca.der ca.crl
+ca: ca.der crl/ca.crl
 
 .PHONY: server
 server: server.pem server.vrfy
@@ -77,9 +77,10 @@ ca.key ca.pem: ca.cnf
 ca.der: ca.pem
 	$(OPENSSL) x509 -inform PEM -outform DER -in ca.pem -out ca.der
 
-ca.crl: ca.pem
+crl/ca.crl: ca.pem
+	mkdir -p crl
 	$(OPENSSL) ca -gencrl -keyfile ca.key -cert ca.pem -config ./ca.cnf -out ca-crl.pem -key $(PASSWORD_CA)
-	$(OPENSSL) crl -in ca-crl.pem -outform der -out ca.crl
+	$(OPENSSL) crl -in ca-crl.pem -outform der -out crl/ca.crl
 	rm ca-crl.pem
 
 ######################################################################
@@ -186,4 +187,4 @@ clean:
 #
 destroycerts:
 	rm -f *~ dh *.csr *.crt *.p12 *.der *.pem *.key index.txt* \
-			serial*  *\.0 *\.1 ca-crl.pem ca.crl
+			serial*  *\.0 *\.1 ca-crl.pem crl/ca.crl
