@@ -213,6 +213,10 @@ RADIUS_CA_CERT_FILE = os.environ.get("RADIUS_CA_CERT_FILE")
 # essential if it's a public CA:
 RADIUS_SERVER_NAMES = env_list("RADIUS_SERVER_NAMES")
 
+# Whether to include RADIUS_CA_CERT_FILE in Apple configuration profiles. You can disable this if it's a public CA that
+# devices already trust. Then profiles don't need that file, but they do need RADIUS_SERVER_NAMES:
+APPLE_PROFILE_INCLUDE_CA = os.environ.get("APPLE_PROFILE_INCLUDE_CA", "").strip().lower() != "false"
+
 # The RADIUS server itself, so that users can test their credentials against it. It must accept requests from this app
 # as a RADIUS client with this shared secret. If the host or secret is not configured, then there's no test page:
 RADIUS_HOST = os.environ.get("RADIUS_HOST", "").strip()

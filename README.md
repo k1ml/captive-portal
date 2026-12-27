@@ -123,6 +123,7 @@ The Docker container gets these environment variables from `.env`, and so do `pd
 | `WIFI_SSID` | The exact SSID that the network broadcasts. If set, users get a QR code for joining it when they generate a password. Only some Android phones support these codes for 802.1X networks. |
 | `RADIUS_CA_CERT_FILE` | PEM file for the CA that signed the RADIUS server's own certificate. If this and `WIFI_SSID` are set, users can download a configuration profile for iPhone, iPad and Mac. It doesn't contain their password. |
 | `RADIUS_SERVER_NAMES` | Comma-separated name(s) in the RADIUS server's certificate, which Apple devices will insist on. Essential for security if the CA (above) is a public one. |
+| `APPLE_PROFILE_INCLUDE_CA` | Set to `false` to leave the CA out of Apple configuration profiles, if it's a public one that devices already trust. Then `RADIUS_SERVER_NAMES` is required to offer profiles, instead of `RADIUS_CA_CERT_FILE` (which the test page still uses). The default is `true`. |
 | `WIFI_CA_CERT_FILE`, `WIFI_CA_KEY_FILE`, `WIFI_CA_KEY_PASSWORD` | PEM files for the CA that signs user certificates, and the key's password if it has one. |
 
 The database user `RADIUS_DB_USER` needs to be able to select, insert, update and delete rows in the `radcheck`, `radreply` and `nas` tables. The app never changes the schema.
@@ -180,9 +181,9 @@ cp eapol_test "$(brew --prefix)/bin/"
 
 ## Shared RADIUS database
 
-If the same RADIUS database is also used for logins to network devices (e.g. switches and routers), some care is needed over security. Otherwise, users who can login to the wi-fi network can also login to your devices.
+If the same RADIUS database is also used for logins to network devices (e.g. switches and routers), take care that adding wi-fi users does not also enable them to login to your devices.
 
-The app creates a `Service-Type != Login-User` check attribute in the RADIUS database for newly registered (social auth) users. This should prevent them from logging into network devices that send `Service-Type: Login-User` in their RADIUS requests. It hould not prevent them from authenticating to access the network (using 802.1x).
+The app creates a `Service-Type != Login-User` check attribute in the RADIUS database for newly registered (social auth) users. This should prevent them from logging into network devices that send `Service-Type: Login-User` in their RADIUS requests. It should not prevent them from authenticating to access the network (using 802.1x).
 
 To change this, use the Django Admin system (see below).
 
@@ -290,4 +291,6 @@ curl https://letsencrypt.org/certs/isrgrootx1.pem \
   https://letsencrypt.org/certs/isrg-root-x2.pem > ca/letsencrypt-x1.pem
 ```
 
-And set `RADIUS_CA_CERT_FILE` to `ca/letsencrypt-x1.pem`. Be sure to set `RADIUS_SERVER_NAMES` to a name in your own unique LetsEncrypt certificate too.
+And set `RADIUS_CA_CERT_FILE` to `/ca/letsencrypt-x1.pem` (the path inside the container). Be sure to set `RADIUS_SERVER_NAMES` to a name in your own unique LetsEncrypt certificate too.
+
+Apple devices already trust these CAs, so you can also set `APPLE_PROFILE_INCLUDE_CA=false` to leave them out of the configuration profile. Devices then identify your RADIUS server only by its name.

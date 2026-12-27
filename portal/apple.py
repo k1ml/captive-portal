@@ -13,8 +13,14 @@ PEAP = 25
 
 
 def is_configured():
-    """Check whether we know enough about the network to generate a profile."""
-    return bool(settings.WIFI_SSID and settings.RADIUS_CA_CERT_FILE)
+    """
+    Check whether we know enough about the network to generate a profile.
+
+    It must identify the RADIUS server, either by its CA or by its name. Otherwise devices would ask the user whether to
+    trust whichever server they find.
+    """
+    server = settings.RADIUS_CA_CERT_FILE if settings.APPLE_PROFILE_INCLUDE_CA else settings.RADIUS_SERVER_NAMES
+    return bool(settings.WIFI_SSID and server)
 
 
 def wifi_profile(username):
@@ -36,7 +42,9 @@ def wifi_profile(username):
             "PayloadVersion": 1,
         }
 
-    certs = x509.load_pem_x509_certificates(Path(settings.RADIUS_CA_CERT_FILE).read_bytes())
+    certs = []
+    if settings.APPLE_PROFILE_INCLUDE_CA:
+        certs = x509.load_pem_x509_certificates(Path(settings.RADIUS_CA_CERT_FILE).read_bytes())
     cert_payloads = []
     for index, cert in enumerate(certs):
         names = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
@@ -51,8 +59,9 @@ def wifi_profile(username):
     eap = {
         "AcceptEAPTypes": [PEAP],
         "UserName": username,
-        "PayloadCertificateAnchorUUID": [payload["PayloadUUID"] for payload in cert_payloads],
     }
+    if cert_payloads:
+        eap["PayloadCertificateAnchorUUID"] = [payload["PayloadUUID"] for payload in cert_payloads]
     if settings.RADIUS_SERVER_NAMES:
         eap["TLSTrustedServerNames"] = settings.RADIUS_SERVER_NAMES
 

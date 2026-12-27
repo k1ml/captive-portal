@@ -255,6 +255,22 @@ def test_apple_profile(user_client, ca, settings, server_names):
     assert eap.get("TLSTrustedServerNames", []) == server_names
 
 
+@pytest.mark.parametrize("ca_file", [None, "/nonexistent.pem"])
+def test_apple_profile_without_ca(user_client, settings, ca_file):
+    """If the CA is not included, the profile identifies the RADIUS server only by name, so the name is required."""
+    settings.WIFI_SSID = "Test"
+    settings.APPLE_PROFILE_INCLUDE_CA = False
+    settings.RADIUS_CA_CERT_FILE = ca_file
+    settings.RADIUS_SERVER_NAMES = ["radius.example.com"]
+    [wifi] = plistlib.loads(user_client.get("/portal/apple-profile/").content)["PayloadContent"]
+    assert wifi["EAPClientConfiguration"]["TLSTrustedServerNames"] == ["radius.example.com"]
+    assert "PayloadCertificateAnchorUUID" not in wifi["EAPClientConfiguration"]
+
+    settings.RADIUS_SERVER_NAMES = []
+    assert "/portal/apple-profile/" not in user_client.get("/portal/").text
+    assert user_client.get("/portal/apple-profile/").status_code == 404
+
+
 @pytest.mark.parametrize("missing", ["RADIUS_CA_CERT_FILE", "WIFI_SSID"])
 def test_apple_profile_disabled(user_client, ca, settings, missing):
     """Profiles are not offered if the RADIUS server's CA or the SSID is unknown."""
@@ -398,7 +414,7 @@ def test_wifi_disabled_certificate(user_client, user, ca, settings):
     settings.RADIUS_CA_CERT_FILE = settings.WIFI_CA_CERT_FILE
     PortalUser.objects.filter(user=user).update(wifi_disabled=True)
     page = user_client.get("/portal/").text
-    assert "you cannot generate a new password or certificate" in page
+    assert "you cannot generate a new password or certificate" in " ".join(page.split())
     for path in ("/portal/certificate/", "/portal/apple-profile/"):
         assert path not in page
         assert user_client.get(path).url == "/portal/"
