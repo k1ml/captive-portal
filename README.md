@@ -1,5 +1,7 @@
 # Wi-Fi Setup Portal
 
+![The user home page, where users manage their Wi-Fi password and certificate](doc/user-home-page.png)
+
 This is a simple Django app for self-service 802.1x authentication. It lets
 users manage their own credentials (passwords and certificates) for 802.1X (WPA Enterprise) Wi-Fi authentication. They can:
 
@@ -145,6 +147,8 @@ The database user `RADIUS_DB_USER` needs to be able to select, insert, update an
 
 ## Testing credentials
 
+![The credential test page, where users can test their Wi-Fi password and certificate](doc/test-password-cert.png)
+
 The "Test" page lets users check that their own Wi-Fi password (PEAP/MSCHAPv2) or certificate (EAP-TLS) works, by logging in to the real RADIUS server as an access point would. To enable it:
 
 1. Register the portal as a RADIUS client on the server, with its own shared secret, either in `clients.conf` or in the [admin system](#radius-clients-nas-devices). Its address is the one that the server sees requests from, which is normally the Docker host's. Restart FreeRADIUS afterwards.
@@ -188,6 +192,8 @@ The app creates a `Service-Type != Login-User` check attribute in the RADIUS dat
 To change this, use the Django Admin system (see below).
 
 ## Admin system
+
+![The Django admin page, where administrators can modify users and NAS devices](doc/django-admin.png)
 
 The Django Admin system can be used to add, remove and modify users. To use it for the first time, you will need to create a super-user:
 
