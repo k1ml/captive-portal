@@ -1,4 +1,5 @@
 {% extends "portal/base.html" %}
+{% load static %}
 
 {% block head_subtitle %}Home{% endblock %}
 
@@ -7,7 +8,8 @@
 {% block content %}
 {% if portal_user.wifi_disabled %}
 <div class="alert alert-danger" role="alert">
-    <p>Your Wi-Fi access is disabled, and you cannot generate a new password{% if certificates_enabled %} or certificate{% endif %}.</p>
+    <p>Your Wi-Fi access is disabled, and you cannot generate a new password{% if certificates_enabled %} or
+        certificate{% endif %}.</p>
     {{ portal_user.wifi_disabled_message|linebreaks }}
 </div>
 {% else %}
@@ -27,8 +29,11 @@
 
 {% if apple_profile_enabled %}
 <h2 class="h4 mt-4">iPhone, iPad and Mac</h2>
-<p>Download and open this profile to set up the network on your Apple device. You will need your Wi-Fi password, so
-    generate one first if you don't have it. After downloading it, open the Settings app to install it.</p>
+<p>Download and open this profile to set up the network on your Apple device. Then open the Settings app to install it,
+    and click on "Profile Downloaded" in the left menu (see screenshot below). You will need your Wi-Fi password, so
+    generate one first if you don't have it.</p>
+<p><img src="{% static 'apple-mobileconfig-install.png' %}" class="img-fluid" style="max-width: 50%;"
+        alt="Screenshot of Settings app showing the new Profile Downloaded section and the new profile to click on"></p>
 <p><a class="btn btn-primary" href="{% url 'portal:apple_profile' %}">Download profile</a></p>
 {% endif %}
 
