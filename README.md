@@ -280,3 +280,14 @@ The portal can run a command each time you add, change or delete a RADIUS client
     ```
 
 The command has 20 seconds to finish. If it fails, your changes are still saved, the admin system shows an error, and the reason is in the portal's log (`docker compose logs`).
+
+## Certificates
+
+If you use a LetsEncrypt (certbot) certificate, don't copy `chain.pem` into the `ca` directory or set `RADIUS_CA_CERT_FILE` to point to it, because it doesn't include ISRG Root X1 which is needed to anchor the trust chain. Download and add the X1 and X2 certificates explicitly:
+
+```bash
+curl https://letsencrypt.org/certs/isrgrootx1.pem \
+  https://letsencrypt.org/certs/isrg-root-x2.pem > ca/letsencrypt-x1.pem
+```
+
+And set `RADIUS_CA_CERT_FILE` to `ca/letsencrypt-x1.pem`. Be sure to set `RADIUS_SERVER_NAMES` to a name in your own unique LetsEncrypt certificate too.
