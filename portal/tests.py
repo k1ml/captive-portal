@@ -1,5 +1,7 @@
 """Tests for the Portal app."""
 
+import io
+import logging
 import plistlib
 import re
 import shlex
@@ -903,3 +905,20 @@ def test_test_page_access(user_client, client, user, eapol_test, settings):
     settings.RADIUS_HOST = ""
     assert user_client.get("/portal/test/").status_code == 404
     assert "/portal/test/" not in user_client.get("/portal/").text
+
+
+def test_errors_are_logged(user_client, ca, settings):
+    """Internal errors are logged to the console, even though DEBUG is disabled."""
+    settings.DEBUG = False
+    settings.WIFI_CA_KEY_FILE = "/nonexistent/ca.key"
+    user_client.raise_request_exception = False
+    [handler] = logging.getLogger("django").handlers
+    old_stream = handler.setStream(io.StringIO())
+    try:
+        assert user_client.post("/portal/certificate/").status_code == 500
+        output = handler.stream.getvalue()
+    finally:
+        handler.setStream(old_stream)
+    assert "Internal Server Error: /portal/certificate/" in output
+    assert "Traceback" in output
+    assert "No such file or directory: '/nonexistent/ca.key'" in output

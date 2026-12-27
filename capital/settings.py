@@ -236,3 +236,17 @@ WIFI_CA_CERT_FILE = os.environ.get("WIFI_CA_CERT_FILE")
 WIFI_CA_KEY_FILE = os.environ.get("WIFI_CA_KEY_FILE")
 WIFI_CA_KEY_PASSWORD = os.environ.get("WIFI_CA_KEY_PASSWORD")
 WIFI_CERT_VALID_DAYS = 365
+
+
+# Logging
+# https://docs.djangoproject.com/en/6.0/topics/logging/
+
+# By default, Django doesn't log errors to the console unless DEBUG is enabled:
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {"default": {"format": "[%(asctime)s] %(levelname)s %(name)s: %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "default"}},
+    "root": {"handlers": ["console"], "level": "WARNING"},
+    "loggers": {"django": {"handlers": ["console"], "level": "INFO", "propagate": False}},
+}
